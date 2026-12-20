@@ -6,7 +6,7 @@ import AppleTranslationProvider
 @MainActor
 final class AppState {
     static let shared = AppState()
-    static let didChange = Notification.Name("OneTongueSettingsDidChange")
+    nonisolated static let didChange = Notification.Name("OneTongueSettingsDidChange")
 
     private let defaults = UserDefaults.standard
     let cache = TranslationCache()

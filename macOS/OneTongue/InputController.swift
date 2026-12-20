@@ -117,7 +117,10 @@ final class OneTongueInputController: IMKInputController {
     }
 
     override func menu() -> NSMenu! {
-        MainActor.assumeIsolated { buildMenu() }
+        // NSMenu isn't Sendable, so build it inside the main actor and hand it out after.
+        nonisolated(unsafe) var menu: NSMenu?
+        MainActor.assumeIsolated { menu = buildMenu() }
+        return menu
     }
 
     // MARK: - Keys
