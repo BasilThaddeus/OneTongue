@@ -1,0 +1,133 @@
+import XCTest
+@testable import TranslationCore
+
+private let spanish = LanguagePair(source: .english, target: Language("es"))
+
+final class WhitespaceTests: XCTestCase {
+    func testKeepsSurroundingWhitespace() async throws {
+        let result = try await Whitespace.preserving("  hello there ") { core in
+            XCTAssertEqual(core, "hello there")
+            return " hola "  // engines sometimes add their own padding
+        }
+        XCTAssertEqual(result, "  hola ")
+    }
+
+    func testWhitespaceOnlyIsUnchanged() async throws {
+        let result = try await Whitespace.preserving("   ") { _ in
+            XCTFail("should not translate whitespace")
+            return ""
+        }
+        XCTAssertEqual(result, "   ")
+    }
+}
+
+final class TranslationCacheTests: XCTestCase {
+    func testEvictsLeastRecentlyUsed() async {
+        let cache = TranslationCache(capacity: 2)
+        await cache.insert("A", for: "a", pair: spanish)
+        await cache.insert("B", for: "b", pair: spanish)
+        _ = await cache.value(for: "a", pair: spanish)  // "a" is now newest
+        await cache.insert("C", for: "c", pair: spanish)
+
+        let a = await cache.value(for: "a", pair: spanish)
+        let b = await cache.value(for: "b", pair: spanish)
+        let c = await cache.value(for: "c", pair: spanish)
+        XCTAssertEqual(a, "A")
+        XCTAssertNil(b)
+        XCTAssertEqual(c, "C")
+    }
+
+    func testKeysIncludeLanguagePair() async {
+        let cache = TranslationCache()
+        await cache.insert("hola", for: "hi", pair: spanish)
+        let french = await cache.value(for: "hi", pair: LanguagePair(source: .english, target: Language("fr")))
+        XCTAssertNil(french)
+    }
+}
+
+final class LiveTranslatorTests: XCTestCase {
+    /// Collects updates until one is a finished translation or failure.
+    private func nextResult(from translator: LiveTranslator, timeout: TimeInterval = 2) async throws -> LiveTranslator.Update {
+        try await withThrowingTaskGroup(of: LiveTranslator.Update?.self) { group in
+            group.addTask {
+                for await update in translator.updates {
+                    switch update.state {
+                    case .translating: continue
+                    case .translated, .failed: return update
+                    }
+                }
+                return nil
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            return try XCTUnwrap(first, "timed out waiting for a translation")
+        }
+    }
+
+    func testTranslatesWholeBufferAfterPause() async throws {
+        let provider = MockTranslationProvider()
+        let translator = LiveTranslator(
+            provider: provider,
+            configuration: .init(pair: spanish, debounce: .milliseconds(50))
+        )
+        for text in ["I", "I s", "I saw", "I saw her", "I saw her duck"] {
+            await translator.submit(text)
+        }
+        let result = try await nextResult(from: translator)
+        XCTAssertEqual(result.source, "I saw her duck")
+        XCTAssertEqual(result.state, .translated("[es] I saw her duck"))
+        XCTAssertEqual(provider.callCount, 1, "debounce should collapse rapid keystrokes into one request")
+    }
+
+    func testDropsStaleResults() async throws {
+        let provider = MockTranslationProvider(delay: .milliseconds(150))
+        let translator = LiveTranslator(provider: provider, configuration: .init(pair: spanish, debounce: .zero))
+        await translator.submit("slow")
+        try await Task.sleep(for: .milliseconds(20))  // first request is now in flight
+        await translator.submit("slow typing")
+        let result = try await nextResult(from: translator)
+        XCTAssertEqual(result.source, "slow typing")
+    }
+
+    func testKeepsTrailingSpaceWhileTyping() async throws {
+        let translator = LiveTranslator(
+            provider: MockTranslationProvider(),
+            configuration: .init(pair: spanish, debounce: .zero)
+        )
+        await translator.submit("hello ")
+        let result = try await nextResult(from: translator)
+        XCTAssertEqual(result.state, .translated("[es] hello "))
+    }
+
+    func testReportsFailures() async throws {
+        let provider = MockTranslationProvider { _, pair in throw TranslationError.unsupportedPair(pair) }
+        let translator = LiveTranslator(provider: provider, configuration: .init(pair: spanish, debounce: .zero))
+        await translator.submit("hello")
+        let result = try await nextResult(from: translator)
+        XCTAssertEqual(result.state, .failed(.unsupportedPair(spanish)))
+    }
+
+    func testTranslateNowReusesFinishedResult() async throws {
+        let provider = MockTranslationProvider()
+        let translator = LiveTranslator(provider: provider, configuration: .init(pair: spanish, debounce: .zero))
+        await translator.submit("good morning")
+        _ = try await nextResult(from: translator)
+        let committed = try await translator.translateNow("good morning")
+        XCTAssertEqual(committed, "[es] good morning")
+        XCTAssertEqual(provider.callCount, 1)
+    }
+
+    func testTranslateNowSkipsDebounce() async throws {
+        let translator = LiveTranslator(
+            provider: MockTranslationProvider(),
+            configuration: .init(pair: spanish, debounce: .seconds(10))
+        )
+        await translator.submit("quick")
+        let committed = try await translator.translateNow("quick")
+        XCTAssertEqual(committed, "[es] quick")
+    }
+}

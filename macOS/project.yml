@@ -1,0 +1,65 @@
+# XcodeGen spec. Generate the Xcode project with:  cd macOS && xcodegen generate
+# (Install XcodeGen with: brew install xcodegen.) The generated .xcodeproj is not committed.
+name: OneTongue
+options:
+  bundleIdPrefix: com.onetongue
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  TranslationCore:
+    path: ../Packages/TranslationCore
+
+settings:
+  base:
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "5.0"
+
+targets:
+  OneTongue:
+    type: application
+    platform: macOS
+    sources:
+      - path: OneTongue
+    resources:
+      - path: Resources
+    dependencies:
+      - package: TranslationCore
+        product: TranslationCore
+      - package: TranslationCore
+        product: AppleTranslationProvider
+      - sdk: InputMethodKit.framework
+      - sdk: Carbon.framework
+    info:
+      path: OneTongue/Info.plist
+      properties:
+        CFBundleName: OneTongue
+        CFBundleDisplayName: OneTongue
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSPrincipalClass: NSApplication
+        # Input methods run in the background with no Dock icon.
+        LSBackgroundOnly: true
+        # InputMethodKit wiring.
+        InputMethodConnectionName: OneTongue_1_Connection
+        InputMethodServerControllerClass: OneTongueInputController
+        TISInputSourceID: com.onetongue.inputmethod.OneTongue
+        TISIntendedLanguage: en
+        tsInputMethodCharacterRepertoireKey: [Latn]
+        tsInputMethodIconFileKey: icon.tiff
+        TISIconIsTemplate: true
+        NSHumanReadableCopyright: "Copyright © 2026 OneTongue contributors. GPL-3.0."
+    settings:
+      base:
+        # macOS requires "inputmethod" in an input method's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: com.onetongue.inputmethod.OneTongue
+        PRODUCT_NAME: OneTongue
+        # Ad-hoc signing so anyone can build locally without an Apple Developer account.
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO
+    scheme: {}

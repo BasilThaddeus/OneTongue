@@ -1,0 +1,33 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were typing in
+      placeholder: e.g. Safari, Slack, Notes, VS Code
+  - type: input
+    id: languages
+    attributes:
+      label: Languages and engine
+      placeholder: e.g. English → Spanish, Apple on-device
+  - type: input
+    id: versions
+    attributes:
+      label: macOS and OneTongue versions
+      placeholder: e.g. macOS 26.5, OneTongue 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, Console.app logs (filter by "OneTongue"). Please don't paste private text.

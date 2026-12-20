@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Xcode / XcodeGen (the project is generated from macOS/project.yml)
+*.xcodeproj/
+*.xcworkspace/
+!Packages/**/*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Secrets: API keys live in the Keychain, never in the repo
+*.env
+.env*

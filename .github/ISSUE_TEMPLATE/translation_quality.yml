@@ -1,0 +1,18 @@
+name: Translation quality
+description: A translation came out wrong or unnatural
+labels: [translation-quality]
+body:
+  - type: input
+    id: languages
+    attributes:
+      label: Languages and engine
+      placeholder: e.g. English → German, Apple on-device
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: What you typed, what you got, and what it should be
+      description: Use made-up examples, not private messages.
+    validations:
+      required: true
