@@ -1,55 +1,67 @@
+<div align="center">
+
 # OneTongue
 
-**Type in English. Send it in any language.**
+**Type in your language. Send it in theirs.**
 
-OneTongue is a keyboard input method for macOS that translates as you type. Switch it on with a shortcut, write in English in any app, and the translation appears inline. As you add words it re-translates the whole sentence, so it corrects itself when later words change the meaning.
+A Mac keyboard that translates as you type, in any app.
 
-> Status: early development (v0.1). Expect rough edges. Contributions are very welcome.
+[![CI](https://github.com/BasilThaddeus/OneTongue/actions/workflows/ci.yml/badge.svg)](https://github.com/BasilThaddeus/OneTongue/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
+![Swift](https://img.shields.io/badge/Swift-orange?logo=swift)
 
-## How it works
+<img src="docs/demo.gif" alt="Typing 'The bank of the river is beautiful.' in TextEdit with OneTongue: the Spanish translation appears underlined as you type, changes from 'El banco' to 'La orilla del río' once the meaning is clear, and Return inserts it" width="720">
 
-1. Pick **OneTongue** as your input source. With translation off it types normally.
-2. Press **⌃⌥T** (Control-Option-T) to turn translation on.
-3. Type. The translation shows underlined in the text field, and what you typed appears in a small panel under the cursor.
-4. Press **Return** or **Tab** to insert the translation, or **Esc** to insert what you typed instead.
+</div>
+
+OneTongue is a keyboard (an input method) for macOS. Turn it on with a shortcut, type in your own language in any app, and the translation appears right where you're typing. It re-translates the whole sentence as you go, so it **corrects itself** when later words change the meaning: "The bank" starts as *El banco*, then becomes *La orilla del río* once you type "of the river".
+
+> **Status:** early development (v0.1). Expect rough edges. Contributions are very welcome.
+
+## Features
+
+- **Works everywhere you type:** Messages, Mail, Slack, browsers, documents. No copying and pasting.
+- **Any language to any language,** with a shortcut to swap direction when you reply.
+- **Choose your engine:** Apple's free on-device translation, or your own key for DeepL, Claude, OpenAI, or a local model through Ollama.
+- **Styles:** Natural, Casual, Formal, or something fun like Pirate or Shakespearean (AI engines).
+- **Per-app settings:** Armenian in WhatsApp, English in Mail, and never translate in Terminal.
+- **Undo a translation** right after inserting it, and get your original text back.
+- **Light on usage:** finished sentences are remembered, so only the sentence you're typing is sent again.
+- **Private by design:** API keys live in the macOS Keychain, password fields are never touched, and with Apple's engine nothing leaves your Mac.
+
+## How to use it
+
+1. Switch to **OneTongue** in the input menu in the menu bar. With translation off, it types normally.
+2. Press **⌃⌥T** to turn translation on.
+3. Type. The translation appears underlined, and what you typed shows in a small panel under the cursor.
+4. Press **Return** or **Tab** to insert the translation, or **Esc** to keep what you typed.
 
 | Shortcut | What it does |
 |---|---|
 | ⌃⌥T | Turn translation on or off |
-| ⌃⌥S | Swap the two languages (e.g. reply in the other direction) |
+| ⌃⌥S | Swap the two languages |
 | ⌃⌥Z | Switch the text you just inserted between translation and original |
 
-You can change these shortcuts in Settings.
-
-**Per-app settings:** give an app its own languages and style (say, Armenian in WhatsApp and English in Mail), or turn translation off there. Use **Separate Settings for…** in the menu bar icon while you're in that app, or **Settings → Apps**.
-
-Choose the languages, engine and style from OneTongue's icon in the menu bar, or open **Settings…** there. You can type in any language, not just English; OneTongue switches to a matching keyboard layout (for example Armenian) automatically.
-
-**Styles:** Natural, Casual and Formal, plus fun ones (Pirate, Shakespearean, Gen Z, Cowboy) or your own description. Fun and custom styles need an AI engine (Claude, OpenAI or a local model); DeepL supports Casual and Formal. Set both languages to the same one to rewrite your own text in a style.
-
-To save requests, finished sentences are translated once and remembered; only the sentence you're typing is sent again. You can also make OneTongue wait longer before translating.
+You can change the shortcuts, languages, engine and style from OneTongue's icon in the menu bar or in **Settings**. To give an app its own languages, open the menu bar icon while you're in that app and choose **Separate Settings for** that app.
 
 ## Translation engines
 
 | Engine | What you need | Where your text goes |
 |---|---|---|
-| **Apple (on-device)**, the default | Languages downloaded in System Settings → General → Language & Region → Translation Languages | Stays on your Mac |
-| **OpenAI** | Your own [API key](https://platform.openai.com/api-keys) | OpenAI |
+| **Apple (on-device)**, the default | The languages downloaded in System Settings → General → Language & Region → Translation Languages | Stays on your Mac |
+| **DeepL** | Your own [API key](https://www.deepl.com/your-account/keys). The free plan works, and Settings shows how much you've used this month. | DeepL |
 | **Claude (Anthropic)** | Your own [API key](https://console.anthropic.com/settings/keys) | Anthropic |
-| **DeepL** | Your own [API key](https://www.deepl.com/your-account/keys) (the free plan works) | DeepL |
-| **Custom / local server** | Any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, OpenRouter, Groq… | Wherever that server runs |
+| **OpenAI** | Your own [API key](https://platform.openai.com/api-keys) | OpenAI |
+| **Custom / local server** | Any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, OpenRouter, Groq | Wherever that server runs |
 
-API keys are stored in the macOS Keychain, never in files. Use **Test** in Settings to check an engine before typing with it.
+Press **Test** in Settings to check an engine before typing with it. To use a local model with [Ollama](https://ollama.com), run `ollama pull <model>`, then choose **Custom / local server** with the URL `http://localhost:11434/v1` and the model's name.
 
-To use a local model with [Ollama](https://ollama.com): install it, run `ollama pull <model>`, then choose **Custom / local server** with the URL `http://localhost:11434/v1` and that model name.
+## Install
 
-## Requirements
+Signed downloads are coming. For now, build it yourself (it takes a couple of minutes):
 
-- macOS 26 or later
-- Xcode 26 or later (to build)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-
-## Build and install
+**You need:** macOS 26 or later, Xcode 26 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
 git clone https://github.com/BasilThaddeus/OneTongue.git
@@ -57,54 +69,52 @@ cd OneTongue
 make install
 ```
 
-The first time OneTongue starts, a setup guide walks you through turning it on, choosing languages and an engine, and trying it. You can reopen it from the menu bar icon (**Setup Guide…**).
+A setup guide opens the first time OneTongue starts. It turns the keyboard on, helps you choose languages and an engine, and lets you try it. You can reopen it any time from the menu bar icon.
 
-Opening `OneTongue.app` from anywhere other than `~/Library/Input Methods` (for example from a disk image) shows an installer that copies it there and turns it on. `make dmg` builds an unsigned disk image for testing this on your own Mac. Signed downloads will come later.
-
-Other commands:
+<details>
+<summary>More commands for developers</summary>
 
 | Command | What it does |
 |---|---|
 | `make test` | Runs the unit tests for the shared translation logic |
 | `make project` | Generates `macOS/OneTongue.xcodeproj` to open in Xcode |
 | `make build` | Debug build |
-| `make dmg` | Unsigned disk image for local testing (`build/OneTongue.dmg`) |
-| `make release TEAM_ID=…` | Signed, notarized disk image (maintainer only, see [docs/RELEASING.md](docs/RELEASING.md)) |
+| `make dmg` | Unsigned disk image for testing the installer on your own Mac |
+| `make release TEAM_ID=YOURTEAMID` | Signed, notarized disk image (maintainer only, see [docs/RELEASING.md](docs/RELEASING.md)) |
 
-To try the UI without downloading languages, use the mock engine:
+To try the interface without any translation engine, use the built-in mock engine:
 
 ```sh
 defaults write com.onetongue.inputmethod.OneTongue provider mock
 pkill -x OneTongue   # macOS restarts it on the next keystroke
 ```
 
+</details>
+
 ## Project layout
 
 ```
 Packages/TranslationCore/   Shared Swift package: engines, live translation, cache, tests
 macOS/                      The macOS input method (InputMethodKit), built from project.yml
-scripts/                    Build and install helpers
-docs/                       Architecture and contributor guides
+scripts/                    Build, install and release helpers
+docs/                       Architecture, contributor and release guides
 ```
 
-Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit together.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together, and [docs/adding-a-provider.md](docs/adding-a-provider.md) shows how to add a translation engine.
 
 ## Roadmap
 
-- [x] Shared translation core with debouncing, stale-result dropping and caching
-- [x] macOS input method with inline live translation (Apple on-device)
-- [x] Bring-your-own-key engines: OpenAI, Claude, DeepL, any OpenAI-compatible server (incl. Ollama)
-- [x] Menu bar item and settings window
-- [x] Any source language, styles, sentence caching, undo, per-app settings, custom shortcuts
-- [x] Installer and first-launch setup guide
-- [ ] Signed and notarized downloads
-- [ ] Bundled on-device model (llama.cpp), downloaded on first launch
-- [ ] Signed and notarized releases, Homebrew cask
-- [ ] Windows (TSF), Linux (IBus/Fcitx), iOS keyboard
+- [x] Live translation in any app, with self-correction
+- [x] Apple on-device, DeepL, Claude, OpenAI and local-model engines
+- [x] Any language pair, styles, per-app settings, undo, custom shortcuts
+- [x] Menu bar controls, settings window, installer and setup guide
+- [ ] Signed and notarized downloads, Homebrew cask
+- [ ] Bundled on-device model, downloaded on first launch
+- [ ] Windows (TSF), Linux (IBus/Fcitx) and iOS keyboards
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). Contributors are asked to agree to the [Contributor License Agreement](CLA.md) once, in their first pull request.
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. Contributors are asked to agree to the [Contributor License Agreement](CLA.md) once, in their first pull request.
 
 ## License
 
