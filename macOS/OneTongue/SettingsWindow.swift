@@ -133,17 +133,13 @@ final class SettingsModel: ObservableObject {
         AppState.shared.swapLanguages()
     }
 
-    /// Why the chosen style won't apply with this engine, if it won't.
-    var styleNote: String? {
-        let state = AppState.shared
-        let chosen = state.style
-        guard chosen.id != TranslationStyle.natural.id, state.effectiveStyle.id != chosen.id else { return nil }
-        switch engine {
-        case .apple: return "Apple's on-device engine translates naturally only. Choose Claude, OpenAI or a local model for styles."
-        case .deepl: return "DeepL supports Casual and Formal only. Choose Claude, OpenAI or a local model for fun styles."
-        default: return nil
-        }
-    }
+    /// Styles the current engine can do.
+    var availableStyles: [TranslationStyle] { AppState.shared.availableStyles }
+
+    var allowsCustomStyle: Bool { engine.supportsStyles }
+
+    /// What OneTongue changed when the engine was switched, if anything.
+    var engineNote: String? { AppState.shared.engineNote }
 
     var automaticLayoutName: String {
         let state = AppState.shared
@@ -219,22 +215,22 @@ struct SettingsView: View {
 
             Section {
                 Picker("Style", selection: $model.styleID) {
-                    ForEach(TranslationStyle.presets) { style in
+                    ForEach(model.availableStyles) { style in
                         Text(style.name).tag(style.id)
                     }
-                    Text("Custom…").tag("custom")
+                    if model.allowsCustomStyle {
+                        Text("Custom…").tag("custom")
+                    }
                 }
                 if model.styleID == "custom" {
                     TextField("Describe the style", text: $model.customStyle, prompt: Text("e.g. like an excited sports commentator"))
                 }
-                if let note = model.styleNote {
-                    Text(note).font(.callout).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             } header: {
                 Text("Style")
             } footer: {
-                Text("Tip: with Claude, OpenAI or a local model you can set both languages to English to rewrite your own text in a style.")
+                Text(model.allowsCustomStyle
+                     ? "Tip: set both languages to the same one to rewrite your own text in a style."
+                     : "Fun and custom styles need Claude, OpenAI or a local model.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -260,6 +256,12 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let note = model.engineNote {
+                    Label(note, systemImage: "info.circle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if model.engine.usesServerURL {
                     TextField("Server URL", text: $model.serverURL, prompt: Text("http://localhost:11434/v1"))

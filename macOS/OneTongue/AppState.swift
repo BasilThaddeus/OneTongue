@@ -22,9 +22,12 @@ final class AppState {
     }
 
     func start() {
+        // Settings saved by an older version may not suit the engine (e.g. Armenian with Apple).
+        engineNote = fitSettingsToEngine()
         Task {
             let languages = await AppleTranslationProvider.supportedLanguages()
             appleLanguages = languages.isEmpty ? nil : languages
+            if engine == .apple { engineNote = fitSettingsToEngine() }
             notify()
         }
     }
@@ -88,6 +91,39 @@ final class AppState {
     var customStyle: String {
         get { defaults.string(forKey: Keys.customStyle) ?? "" }
         set { set(newValue, for: Keys.customStyle, current: customStyle) }
+    }
+
+    /// Styles the current engine can do. "Custom" is offered when `supportsStyles` is true.
+    var availableStyles: [TranslationStyle] {
+        TranslationStyle.presets.filter { engine.canDo($0) }
+    }
+
+    /// What changed the last time the engine was switched, e.g. "Armenian isn't available
+    /// with Apple (on-device), so it's now Spanish." Shown in Settings.
+    private(set) var engineNote: String?
+
+    /// Makes the languages and style valid for the current engine. Returns what changed.
+    private func fitSettingsToEngine() -> String? {
+        var notes: [String] = []
+        let available = supportedLanguages
+        let codes = Set(available.map(\.code))
+
+        if !codes.contains(source.code) {
+            let replacement = codes.contains("en") ? Language.english : (available.first ?? .english)
+            notes.append("\(displayName(for: source)) isn't available with \(engine.title), so you now type in \(displayName(for: replacement)).")
+            defaults.set(replacement.code, forKey: Keys.source)
+        }
+        if !codes.contains(target.code) || (target == source && !engine.supportsStyles) {
+            let options = available.filter { $0 != source }
+            let replacement = options.first { $0.code == "es" } ?? options.first { $0 == .english } ?? options.first ?? Language("es")
+            notes.append("\(displayName(for: target)) isn't available with \(engine.title), so it's now \(displayName(for: replacement)).")
+            defaults.set(replacement.code, forKey: Keys.target)
+        }
+        if !engine.canDo(style) {
+            notes.append("The \(style.name) style isn't available with \(engine.title), so it's now Natural.")
+            defaults.set(TranslationStyle.natural.id, forKey: Keys.style)
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     /// The style the current engine can actually do.
@@ -163,7 +199,9 @@ final class AppState {
 
     /// Languages the current engine handles, sorted by name.
     var supportedLanguages: [Language] {
-        let all = engine.translatesAnyLanguage ? Language.common : (appleLanguages ?? Language.common)
+        let all = engine.translatesAnyLanguage
+            ? Language.common
+            : (appleLanguages ?? AppleTranslationProvider.knownLanguages)
         return all.sorted { displayName(for: $0).localizedCompare(displayName(for: $1)) == .orderedAscending }
     }
 
@@ -184,9 +222,7 @@ final class AppState {
         set {
             guard newValue != engine else { return }
             defaults.set(newValue.rawValue, forKey: Keys.engine)
-            if source == target, !newValue.supportsStyles {
-                defaults.set(Self.fallbackTarget(avoiding: source).code, forKey: Keys.target)
-            }
+            engineNote = fitSettingsToEngine()
             engineSettingsChanged()
         }
     }

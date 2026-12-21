@@ -76,4 +76,10 @@ enum Engine: String, CaseIterable, Identifiable {
 
     /// Casual and Formal: AI engines and DeepL.
     var supportsFormality: Bool { supportsStyles || self == .deepl }
+
+    func canDo(_ style: TranslationStyle) -> Bool {
+        if style.instruction == nil { return true }
+        if supportsStyles { return true }
+        return supportsFormality && style.formality != nil
+    }
 }

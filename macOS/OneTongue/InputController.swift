@@ -456,7 +456,7 @@ final class OneTongueInputController: IMKInputController {
     private static func message(for error: TranslationError) -> String {
         switch error {
         case .notReady(let message): return message
-        case .unsupportedPair(let pair): return "Can't translate \(pair) on this Mac."
+        case .unsupportedPair: return "This engine can't translate this language pair. Choose another engine in Settings."
         case .providerFailure(let message): return "Translation failed: \(message)"
         }
     }

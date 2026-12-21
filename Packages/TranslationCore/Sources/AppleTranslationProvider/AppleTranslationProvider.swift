@@ -32,10 +32,11 @@ public final class AppleTranslationProvider: TranslationProvider, @unchecked Sen
         } catch {
             // A failed session can't be reused; make a new one next time.
             dropSession(for: pair)
-            if case .ready = await availability(for: pair) {
-                throw TranslationError.providerFailure(error.localizedDescription)
+            switch await availability(for: pair) {
+            case .ready: throw TranslationError.providerFailure(error.localizedDescription)
+            case .unsupported: throw TranslationError.unsupportedPair(pair)
+            case .needsSetup: throw TranslationError.notReady(Self.downloadHint(for: pair))
             }
-            throw TranslationError.notReady(Self.downloadHint(for: pair))
         }
     }
 
@@ -55,11 +56,28 @@ public final class AppleTranslationProvider: TranslationProvider, @unchecked Sen
         }
     }
 
-    /// Languages Apple can translate on this Mac, as BCP-47 tags.
+    /// Languages Apple can translate on this Mac, one per language (regions merged),
+    /// e.g. `en`, `es`, `zh-Hans`.
     public static func supportedLanguages() async -> [Language] {
-        await LanguageAvailability().supportedLanguages
-            .map { Language($0.minimalIdentifier) }
+        var seen = Set<String>()
+        var result: [Language] = []
+        for language in await LanguageAvailability().supportedLanguages {
+            guard var code = language.languageCode?.identifier else { continue }
+            if code == "zh" {
+                code += "-" + (language.script?.identifier ?? "Hans")
+            }
+            if seen.insert(code).inserted {
+                result.append(Language(code))
+            }
+        }
+        return result
     }
+
+    /// Apple's languages as of macOS 26, used until the live list has loaded.
+    public static let knownLanguages: [Language] = [
+        "ar", "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko", "nl", "pl",
+        "pt", "ru", "th", "tr", "uk", "vi", "zh-Hans", "zh-Hant",
+    ].map(Language.init)
 
     private func session(for pair: LanguagePair, source: Language) -> TranslationSession {
         lock.lock()
