@@ -22,7 +22,12 @@ final class ReadingController {
         }
         Task {
             // Accessibility calls wait on the other app, so they never run on the main thread.
-            let text = await Task.detached(priority: .userInitiated) { SelectedText.read() }.value
+            var text = await Task.detached(priority: .userInitiated) { SelectedText.read() }.value
+            if text == nil {
+                // Chat apps and browsers often report the message box as focused, not the
+                // message you selected. Copying the selection works almost everywhere.
+                text = await SelectedText.readByCopying()
+            }
             guard let text else {
                 let shortcut = Shortcut.current(.translateSelection).displayString
                 ReadingPanel.shared.show(.message("Select some text first, then press \(shortcut)."))
@@ -104,6 +109,42 @@ enum SelectedText {
         }
     }
 
+    /// Copies the selection with ⌘C, reads it, and puts the clipboard back as it was.
+    /// Used when the app doesn't report its selection through Accessibility.
+    @MainActor
+    static func readByCopying() async -> String? {
+        // Wait until the shortcut's own keys (⌃⌥) are released, so the app sees a plain ⌘C.
+        for _ in 0..<20 where !NSEvent.modifierFlags.intersection([.control, .option, .shift]).isEmpty {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        let pasteboard = NSPasteboard.general
+        let saved = Clipboard.snapshot(pasteboard)
+        let before = pasteboard.changeCount
+        postCopy()
+
+        for _ in 0..<12 where pasteboard.changeCount == before {
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        guard pasteboard.changeCount != before else { return nil }  // nothing was selected
+
+        let text = pasteboard.string(forType: .string)
+        Clipboard.restore(saved, to: pasteboard)
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Sends ⌘C to the app in front.
+    private static func postCopy() {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let keyC: CGKeyCode = 8  // kVK_ANSI_C
+        for isDown in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: keyC, keyDown: isDown)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+
     /// The selected text, or nil when nothing is selected or the app doesn't say.
     static func read() -> String? {
         let system = AXUIElementCreateSystemWide()
@@ -120,6 +161,33 @@ enum SelectedText {
         else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Saves and restores everything on the clipboard, so reading a selection by copying
+/// leaves the person's clipboard untouched.
+enum Clipboard {
+    typealias Snapshot = [[NSPasteboard.PasteboardType: Data]]
+
+    static func snapshot(_ pasteboard: NSPasteboard) -> Snapshot {
+        (pasteboard.pasteboardItems ?? []).map { item in
+            var contents: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) { contents[type] = data }
+            }
+            return contents
+        }
+    }
+
+    static func restore(_ snapshot: Snapshot, to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        guard !snapshot.isEmpty else { return }
+        let items = snapshot.map { contents -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            for (type, data) in contents { item.setData(data, forType: type) }
+            return item
+        }
+        pasteboard.writeObjects(items)
     }
 }
 
