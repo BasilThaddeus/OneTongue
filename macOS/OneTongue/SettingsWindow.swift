@@ -73,6 +73,7 @@ final class SettingsModel: ObservableObject {
 
     @Published var keyDraft = ""
     @Published private(set) var hasSavedKey = false
+    @Published private(set) var isKeyLoaded = true
     @Published private(set) var languages: [Language] = []
     @Published private(set) var isTesting = false
     @Published private(set) var testResult: TestResult?
@@ -119,6 +120,7 @@ final class SettingsModel: ObservableObject {
         if serverURL != state.serverURL { serverURL = state.serverURL }
         if showsMenuBarItem != state.showsMenuBarItem { showsMenuBarItem = state.showsMenuBarItem }
         hasSavedKey = state.hasAPIKey(for: state.engine)
+        isKeyLoaded = !state.engine.usesAPIKey || state.isKeyLoaded(for: state.engine)
         languages = state.targetLanguages
         if !languages.contains(where: { $0.code == targetCode }) {
             languages.insert(Language(targetCode), at: 0)
@@ -297,7 +299,14 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var apiKeyRow: some View {
-        if model.hasSavedKey {
+        if !model.isKeyLoaded {
+            LabeledContent("API key") {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading from Keychain…").foregroundStyle(.secondary)
+                }
+            }
+        } else if model.hasSavedKey {
             LabeledContent("API key") {
                 HStack {
                     Text("Saved in Keychain").foregroundStyle(.secondary)

@@ -38,7 +38,8 @@ final class MenuActions: NSObject {
               let engine = Engine(rawValue: raw)
         else { return }
         AppState.shared.engine = engine
-        if engine.usesAPIKey, !engine.apiKeyIsOptional, !AppState.shared.hasAPIKey(for: engine) {
+        let state = AppState.shared
+        if engine.usesAPIKey, !engine.apiKeyIsOptional, state.isKeyLoaded(for: engine), !state.hasAPIKey(for: engine) {
             SettingsWindowController.shared.show()
         }
     }

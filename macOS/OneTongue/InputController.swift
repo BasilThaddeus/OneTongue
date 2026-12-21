@@ -1,3 +1,4 @@
+import Carbon
 import Cocoa
 import InputMethodKit
 import TranslationCore
@@ -59,6 +60,23 @@ final class OneTongueInputController: IMKInputController {
     }
     private var lastInsert: LastInsert?
 
+    /// True when this text field belongs to a system prompt (password dialogs, the login
+    /// window…). OneTongue then passes every key straight through and never calls back
+    /// into the field, so it can never hold such a prompt up.
+    private var isSystemPrompt = false
+    private static let systemPromptApps: Set<String> = [
+        "com.apple.SecurityAgent",
+        "com.apple.loginwindow",
+        "com.apple.LocalAuthentication.UIAgent",
+        "com.apple.CoreAuthUI",
+        "com.apple.screensaver",
+    ]
+
+    /// Secure input is on while any password field has focus; keystrokes must not be touched.
+    private var shouldStayOut: Bool {
+        isSystemPrompt || IsSecureEventInputEnabled()
+    }
+
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
         let (translator, commands, stream) = MainActor.assumeIsolated {
             let state = AppState.shared
@@ -111,6 +129,7 @@ final class OneTongueInputController: IMKInputController {
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown else { return false }
+        if shouldStayOut { return false }
         return MainActor.assumeIsolated { handleKeyDown(event) }
     }
 
@@ -124,6 +143,9 @@ final class OneTongueInputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
+        let bundleID = (sender as? IMKTextInput)?.bundleIdentifier() ?? ""
+        isSystemPrompt = Self.systemPromptApps.contains(bundleID)
+        if shouldStayOut { return }
         MainActor.assumeIsolated { settingsChanged() }
     }
 
@@ -409,7 +431,7 @@ final class OneTongueInputController: IMKInputController {
     /// Types through a keyboard layout for the source language (e.g. Armenian).
     @MainActor
     private func applyKeyboardLayout() {
-        guard let layout = AppState.shared.effectiveKeyboardLayoutID,
+        guard !shouldStayOut, let layout = AppState.shared.effectiveKeyboardLayoutID,
               layout != appliedKeyboardLayout,
               let client = client()
         else { return }

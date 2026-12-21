@@ -17,6 +17,14 @@ final class AppState {
     private(set) var providerRevision = 0
     private var appleLanguages: [Language]?
 
+    /// API keys, read from the Keychain in the background and kept in memory.
+    /// The Keychain is never touched on the main thread: if macOS asks for permission
+    /// (it does after each rebuild of an unsigned app), the main thread would freeze
+    /// until the prompt is answered, and the prompt's own keystrokes pass through this
+    /// input method, so both would wait on each other.
+    private var keys: [Engine: String] = [:]
+    private var loadingKeys: Set<Engine> = []
+
     private init() {
         provider = makeProvider(for: engine)
     }
@@ -24,6 +32,7 @@ final class AppState {
     func start() {
         // Settings saved by an older version may not suit the engine (e.g. Armenian with Apple).
         engineNote = fitSettingsToEngine()
+        loadKey(for: engine)
         Task {
             let languages = await AppleTranslationProvider.supportedLanguages()
             appleLanguages = languages.isEmpty ? nil : languages
@@ -224,6 +233,7 @@ final class AppState {
             defaults.set(newValue.rawValue, forKey: Keys.engine)
             engineNote = fitSettingsToEngine()
             engineSettingsChanged()
+            loadKey(for: newValue)
         }
     }
 
@@ -249,18 +259,48 @@ final class AppState {
         }
     }
 
+    /// Whether a key is saved. Answers from memory; false until the Keychain has been read.
     func hasAPIKey(for engine: Engine) -> Bool {
-        !(Keychain.read(engine.rawValue) ?? "").isEmpty
+        loadKey(for: engine)
+        return !(keys[engine] ?? "").isEmpty
+    }
+
+    /// True once the key for `engine` has been read (or found missing).
+    func isKeyLoaded(for engine: Engine) -> Bool {
+        keys[engine] != nil
     }
 
     func setAPIKey(_ key: String?, for engine: Engine) {
         let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty {
-            Keychain.delete(engine.rawValue)
-        } else {
-            Keychain.save(trimmed, for: engine.rawValue)
+        keys[engine] = trimmed
+        let account = engine.rawValue
+        Task.detached(priority: .utility) {
+            if trimmed.isEmpty {
+                Keychain.delete(account)
+            } else {
+                Keychain.save(trimmed, for: account)
+            }
         }
         if engine == self.engine { engineSettingsChanged() } else { notify() }
+    }
+
+    /// Reads a key from the Keychain off the main thread, once.
+    private func loadKey(for engine: Engine) {
+        guard engine.usesAPIKey, keys[engine] == nil, !loadingKeys.contains(engine) else { return }
+        loadingKeys.insert(engine)
+        let account = engine.rawValue
+        Task {
+            let key = await Task.detached(priority: .userInitiated) {
+                Keychain.read(account) ?? ""
+            }.value
+            loadingKeys.remove(engine)
+            keys[engine] = key
+            if engine == self.engine {
+                engineSettingsChanged()
+            } else {
+                notify()
+            }
+        }
     }
 
     /// Builds an engine from the saved settings. Also used by the Test button.
@@ -270,7 +310,7 @@ final class AppState {
         if defaults.string(forKey: Keys.developerProvider) == "mock" {
             return MockTranslationProvider(delay: .milliseconds(120))
         }
-        let key = engine.usesAPIKey ? (Keychain.read(engine.rawValue) ?? "") : ""
+        let key = engine.usesAPIKey ? (keys[engine] ?? "") : ""
         let saved = model(for: engine)
         let model = saved.isEmpty ? engine.defaultModel : saved
         switch engine {
