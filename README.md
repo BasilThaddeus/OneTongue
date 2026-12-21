@@ -69,6 +69,7 @@ Other commands:
 | `make project` | Generates `macOS/OneTongue.xcodeproj` to open in Xcode |
 | `make build` | Debug build |
 | `make dmg` | Unsigned disk image for local testing (`build/OneTongue.dmg`) |
+| `make release TEAM_ID=…` | Signed, notarized disk image (maintainer only, see [docs/RELEASING.md](docs/RELEASING.md)) |
 
 To try the UI without downloading languages, use the mock engine:
 
