@@ -56,6 +56,9 @@ final class SettingsModel: ObservableObject {
     @Published var translatesBySentence = true {
         didSet { AppState.shared.translatesBySentence = translatesBySentence }
     }
+    @Published var showsMeaning = true {
+        didSet { AppState.shared.showsMeaning = showsMeaning }
+    }
 
     // Engine
     @Published var engine: Engine = .apple {
@@ -127,6 +130,7 @@ final class SettingsModel: ObservableObject {
         if isEnabled != state.isTranslationEnabled { isEnabled = state.isTranslationEnabled }
         if pause != state.pause { pause = state.pause }
         if translatesBySentence != state.translatesBySentence { translatesBySentence = state.translatesBySentence }
+        if showsMeaning != state.showsMeaning { showsMeaning = state.showsMeaning }
         if engine != state.engine { engine = state.engine }
         let model = state.model(for: state.engine)
         if modelName != model { modelName = model }
@@ -316,14 +320,20 @@ struct SettingsView: View {
 
             appsSection
 
-            Section("Typing") {
+            Section {
                 Toggle("Translate as I type", isOn: $model.isEnabled)
+                Toggle("Show what the translation means", isOn: $model.showsMeaning)
                 Picker("Translate after a pause of", selection: $model.pause) {
                     ForEach(AppState.Pause.allCases) { pause in
                         Text(pause.title).tag(pause)
                     }
                 }
                 Toggle("Translate sentence by sentence (fewer requests)", isOn: $model.translatesBySentence)
+            } header: {
+                Text("Typing")
+            } footer: {
+                Text("\"Show what the translation means\" translates each translation back into your language, so you can check it. It uses about twice as many requests.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section {

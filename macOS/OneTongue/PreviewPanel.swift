@@ -31,6 +31,7 @@ final class PreviewPanel {
     private let panel: NSPanel
     private let background = NSVisualEffectView()
     private let sourceLabel = NSTextField(labelWithString: "")
+    private let meaningLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private var isShown = false
     private var hideWork: DispatchWorkItem?
@@ -67,6 +68,13 @@ final class PreviewPanel {
         sourceLabel.maximumNumberOfLines = 1
         sourceLabel.cell?.usesSingleLineMode = true
 
+        // What the translation means, translated back: one line, cut at the end.
+        meaningLabel.font = .systemFont(ofSize: 12)
+        meaningLabel.textColor = .labelColor.withAlphaComponent(0.75)
+        meaningLabel.lineBreakMode = .byTruncatingTail
+        meaningLabel.maximumNumberOfLines = 1
+        meaningLabel.cell?.usesSingleLineMode = true
+
         // Status: up to two lines (error messages can be long).
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.textColor = .secondaryLabelColor
@@ -75,18 +83,22 @@ final class PreviewPanel {
         statusLabel.cell?.truncatesLastVisibleLine = true
 
         background.addSubview(sourceLabel)
+        background.addSubview(meaningLabel)
         background.addSubview(statusLabel)
         panel.contentView = background
     }
 
     // MARK: - Public
 
-    /// Shows `source` and a status line next to `caret` (in screen coordinates).
-    func show(source: String, status: String, near caret: NSRect) {
+    /// Shows `source`, what the translation means (if known) and a status line next to
+    /// `caret` (in screen coordinates).
+    func show(source: String, meaning: String? = nil, status: String, near caret: NSRect) {
         hideWork?.cancel()
         hideWork = nil
         sourceLabel.stringValue = source
         sourceLabel.isHidden = source.isEmpty
+        meaningLabel.stringValue = meaning.map { "Means: \($0)" } ?? ""
+        meaningLabel.isHidden = meaning?.isEmpty ?? true
         statusLabel.stringValue = status
 
         let size = layoutLabels()
@@ -185,21 +197,21 @@ final class PreviewPanel {
             return NSSize(width: min(ceil(size.width), maxTextWidth), height: ceil(size.height))
         }
 
-        let source = measure(sourceLabel)
-        let status = measure(statusLabel)
-        let textWidth = max(source.width, status.width, Layout.minWidth - pad.left - pad.right)
-        let spacing = (source.height > 0 && status.height > 0) ? Layout.lineSpacing : 0
-        let height = pad.top + source.height + spacing + status.height + pad.bottom
+        let lines: [(NSTextField, NSSize)] = [sourceLabel, meaningLabel, statusLabel]
+            .map { ($0, measure($0)) }
+            .filter { $0.1.height > 0 }
+        let textWidth = max(lines.map(\.1.width).max() ?? 0, Layout.minWidth - pad.left - pad.right)
+        let spacing = Layout.lineSpacing * CGFloat(max(0, lines.count - 1))
+        let height = pad.top + lines.map(\.1.height).reduce(0, +) + spacing + pad.bottom
         let size = NSSize(width: pad.left + textWidth + pad.right, height: height)
 
         // AppKit's y axis points up: lay out from the top.
         var y = height - pad.top
-        if source.height > 0 {
-            y -= source.height
-            sourceLabel.frame = NSRect(x: pad.left, y: y, width: textWidth, height: source.height)
-            y -= spacing
+        for (label, lineSize) in lines {
+            y -= lineSize.height
+            label.frame = NSRect(x: pad.left, y: y, width: textWidth, height: lineSize.height)
+            y -= Layout.lineSpacing
         }
-        statusLabel.frame = NSRect(x: pad.left, y: y - status.height, width: textWidth, height: status.height)
         return size
     }
 

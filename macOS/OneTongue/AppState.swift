@@ -308,8 +308,15 @@ final class AppState {
         LiveTranslator.Configuration(
             pair: pair(for: bundleID),
             debounce: .milliseconds(pause.rawValue),
-            translatesBySentence: translatesBySentence
+            translatesBySentence: translatesBySentence,
+            backTranslates: showsMeaning
         )
+    }
+
+    /// Show what each translation means, by translating it back (one extra request each).
+    var showsMeaning: Bool {
+        get { defaults.object(forKey: Keys.meaning) as? Bool ?? true }
+        set { set(newValue, for: Keys.meaning, current: showsMeaning) }
     }
 
     enum Pause: Int, CaseIterable, Identifiable {
@@ -524,6 +531,7 @@ final class AppState {
         static let style = "style"
         static let customStyle = "customStyle"
         static let rules = "appRules"
+        static let meaning = "showsMeaning"
         static let setupDone = "setupCompleted"
         static let engine = "engine"
         static let serverURL = "customServerURL"

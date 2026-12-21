@@ -16,15 +16,20 @@ public actor LiveTranslator {
         /// Translate finished sentences once and only re-send the one being typed.
         /// Uses far fewer requests; each sentence loses the context of the others.
         public var translatesBySentence: Bool
+        /// After each translation, translate it back into the source language so people
+        /// can check what it says. Costs one more request per translation (cached).
+        public var backTranslates: Bool
 
         public init(
             pair: LanguagePair,
             debounce: Duration = .milliseconds(200),
-            translatesBySentence: Bool = true
+            translatesBySentence: Bool = true,
+            backTranslates: Bool = false
         ) {
             self.pair = pair
             self.debounce = debounce
             self.translatesBySentence = translatesBySentence
+            self.backTranslates = backTranslates
         }
     }
 
@@ -32,6 +37,9 @@ public actor LiveTranslator {
         public enum State: Equatable, Sendable {
             case translating
             case translated(String)
+            /// The translation translated back into the source language: what it means.
+            /// Arrives after `translated`, only when `backTranslates` is on.
+            case meaning(String)
             case failed(TranslationError)
         }
 
@@ -103,7 +111,7 @@ public actor LiveTranslator {
     /// Translates `text` right away, skipping the debounce. Use when committing.
     public func translateNow(_ text: String) async throws -> String {
         if let ready = latestTranslation(for: text) { return ready }
-        return try await translation(of: text)
+        return try await translation(of: text, pair: configuration.pair)
     }
 
     /// Forgets the current text and drops any request in flight.
@@ -132,10 +140,18 @@ public actor LiveTranslator {
     private func perform(text: String, revision requested: Int) async {
         guard requested == revision else { return }
         do {
-            let result = try await translation(of: text)
+            let result = try await translation(of: text, pair: configuration.pair)
             guard requested == revision, !Task.isCancelled else { return }
             lastResult = (text, result)
             continuation.yield(Update(revision: requested, source: text, state: .translated(result)))
+
+            if configuration.backTranslates, let reverse = Self.reverse(of: configuration.pair) {
+                // A failed check isn't worth an error message: the translation itself worked.
+                if let meaning = try? await translation(of: result, pair: reverse),
+                   requested == revision, !Task.isCancelled {
+                    continuation.yield(Update(revision: requested, source: text, state: .meaning(meaning)))
+                }
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -145,8 +161,13 @@ public actor LiveTranslator {
         }
     }
 
-    private func translation(of text: String) async throws -> String {
-        let pair = configuration.pair
+    /// The direction for checking a translation: back into the source language, plainly.
+    static func reverse(of pair: LanguagePair) -> LanguagePair? {
+        guard let source = pair.source, source != pair.target else { return nil }
+        return LanguagePair(source: pair.target, target: source)
+    }
+
+    private func translation(of text: String, pair: LanguagePair) async throws -> String {
         if let cached = await cache.value(for: text, pair: pair) {
             return cached
         }

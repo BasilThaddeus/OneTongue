@@ -43,6 +43,8 @@ final class OneTongueInputController: IMKInputController {
     private var freshTranslation: String?
     /// The most recent translation of an earlier buffer, shown until a fresh one arrives.
     private var previousTranslation = ""
+    /// The fresh translation translated back: what it says, for checking.
+    private var meaning: String?
     private var status: Status = .idle
     private var isCommitting = false
     private var typedDuringCommit = ""
@@ -252,6 +254,7 @@ final class OneTongueInputController: IMKInputController {
     @MainActor
     private func bufferChanged() {
         freshTranslation = nil
+        meaning = nil
         if buffer.isEmpty {
             previousTranslation = ""
             status = .idle
@@ -274,6 +277,8 @@ final class OneTongueInputController: IMKInputController {
             freshTranslation = text
             previousTranslation = text
             status = .translated
+        case .meaning(let text):
+            meaning = text
         case .failed(let error):
             status = .failed(Self.message(for: error))
         }
@@ -301,7 +306,12 @@ final class OneTongueInputController: IMKInputController {
             selectionRange: NSRange(location: (inline as NSString).length, length: 0),
             replacementRange: noReplacement
         )
-        PreviewPanel.shared.show(source: buffer, status: statusLine(), near: caretRect())
+        PreviewPanel.shared.show(
+            source: buffer,
+            meaning: freshTranslation == nil ? nil : meaning,
+            status: statusLine(),
+            near: caretRect()
+        )
     }
 
     @MainActor
@@ -359,6 +369,7 @@ final class OneTongueInputController: IMKInputController {
         buffer = ""
         freshTranslation = nil
         previousTranslation = ""
+        meaning = nil
         status = .idle
         commands.yield(.reset)
         PreviewPanel.shared.hide()

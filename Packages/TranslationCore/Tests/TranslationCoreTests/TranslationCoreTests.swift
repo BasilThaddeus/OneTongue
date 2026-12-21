@@ -52,7 +52,7 @@ final class LiveTranslatorTests: XCTestCase {
             group.addTask {
                 for await update in translator.updates {
                     switch update.state {
-                    case .translating: continue
+                    case .translating, .meaning: continue
                     case .translated, .failed: return update
                     }
                 }
@@ -191,5 +191,31 @@ final class SentenceCachingTests: XCTestCase {
         let result = try await translator.translateNow("Hello there. How")
         XCTAssertEqual(result, "[es] Hello there. How")
         XCTAssertEqual(provider.callCount, 1)
+    }
+}
+
+
+final class BackTranslationTests: XCTestCase {
+    func testMeaningFollowsTranslation() async throws {
+        let translator = LiveTranslator(
+            provider: MockTranslationProvider(),
+            configuration: .init(pair: LanguagePair(source: .english, target: Language("es")), debounce: .zero, backTranslates: true)
+        )
+        await translator.submit("Hello")
+        var states: [LiveTranslator.Update.State] = []
+        for await update in translator.updates {
+            states.append(update.state)
+            if case .meaning = update.state { break }
+        }
+        XCTAssertEqual(states, [.translating, .translated("[es] Hello"), .meaning("[en] [es] Hello")])
+    }
+
+    func testNoMeaningWhenRewritingWithinOneLanguage() {
+        XCTAssertNil(LiveTranslator.reverse(of: LanguagePair(source: .english, target: .english, style: .pirate)))
+        XCTAssertNil(LiveTranslator.reverse(of: LanguagePair(source: nil, target: Language("es"))))
+        XCTAssertEqual(
+            LiveTranslator.reverse(of: LanguagePair(source: .english, target: Language("hy"), style: .formal)),
+            LanguagePair(source: Language("hy"), target: .english)
+        )
     }
 }
