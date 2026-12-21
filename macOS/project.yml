@@ -49,7 +49,7 @@ targets:
         TISInputSourceID: com.onetongue.inputmethod.OneTongue
         TISIntendedLanguage: en
         tsInputMethodCharacterRepertoireKey: [Latn]
-        tsInputMethodIconFileKey: icon.pdf
+        tsInputMethodIconFileKey: icon.tiff
         TISIconIsTemplate: true
         NSHumanReadableCopyright: "Copyright © 2026 OneTongue contributors. GPL-3.0."
     settings:

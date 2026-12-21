@@ -26,7 +26,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         if statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            let image = NSImage(named: "icon")
+            let image = NSImage(named: "MenuBarIcon")
             image?.isTemplate = true
             image?.size = NSSize(width: 16, height: 16)
             item.button?.image = image

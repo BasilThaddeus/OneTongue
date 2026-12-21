@@ -39,6 +39,8 @@ Done. To start using OneTongue:
   3. Switch to OneTongue from the input menu in the menu bar (or with ⌃Space).
   4. Type in any app. Press ⌃⌥T to turn translation on or off.
 
+Changed the icon or name? macOS caches them: log out and back in to see the update.
+
 Apple's on-device engine needs the languages downloaded first:
   System Settings → General → Language & Region → Translation Languages.
 MSG

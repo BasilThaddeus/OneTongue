@@ -39,6 +39,6 @@ jobs:
       - name: Check app bundle
         run: |
           APP=build/Build/Products/Debug/OneTongue.app
-          test -f "$APP/Contents/Resources/icon.pdf" || { echo "icon.pdf missing from the app bundle"; exit 1; }
+          for f in icon.tiff MenuBarIcon.pdf; do test -f "$APP/Contents/Resources/$f" || { echo "$f missing from the app bundle"; exit 1; }; done
           plutil -extract tsInputMethodIconFileKey raw "$APP/Contents/Info.plist"
           plutil -extract InputMethodServerControllerClass raw "$APP/Contents/Info.plist"
