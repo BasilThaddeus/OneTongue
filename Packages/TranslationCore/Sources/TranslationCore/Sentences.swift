@@ -11,7 +11,8 @@ public enum Sentences {
     /// still being typed. Joining `finished` and `current` gives back the original text.
     ///
     /// A sentence counts as finished only once whitespace follows its end mark, so "3.5",
-    /// "e.g" or an ellipsis being typed are not split early. A line break also ends one.
+    /// "e.g" or an ellipsis being typed are not split early, and not when the next word
+    /// starts with a lowercase letter. A line break also ends one.
     public static func split(_ text: String) -> (finished: [String], current: String) {
         var finished: [String] = []
         var start = text.startIndex
@@ -34,10 +35,17 @@ public enum Sentences {
                     end = text.index(after: end)
                 }
                 if end < text.endIndex, text[end].isWhitespace {
-                    while end < text.endIndex, text[end].isWhitespace { end = text.index(after: end) }
-                    finished.append(String(text[start..<end]))
-                    start = end
-                    index = end
+                    var next = end
+                    while next < text.endIndex, text[next].isWhitespace { next = text.index(after: next) }
+                    // A lowercase word after the mark means the sentence goes on:
+                    // `"Hi!" she said`, `e.g. this`, `approx. five`.
+                    if next < text.endIndex, text[next].isLowercase {
+                        index = next
+                        continue
+                    }
+                    finished.append(String(text[start..<next]))
+                    start = next
+                    index = next
                     continue
                 }
                 index = end

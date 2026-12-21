@@ -139,6 +139,10 @@ final class SentencesTests: XCTestCase {
         XCTAssertEqual(parts.current, "I'm fine")
     }
 
+    func testLowercaseNextWordContinuesSentence() {
+        XCTAssertEqual(Sentences.split("Use e.g. this one. Next").finished, ["Use e.g. this one. "])
+    }
+
     func testWaitsForSpaceAfterPeriod() {
         XCTAssertEqual(Sentences.split("It costs 3.5").finished, [])
         XCTAssertEqual(Sentences.split("Wait...").current, "Wait...")
