@@ -18,11 +18,19 @@ public struct LanguagePair: Hashable, Sendable, Codable, CustomStringConvertible
     public var source: Language?
     public var target: Language
     public var style: TranslationStyle
+    /// Terms to keep or translate a fixed way (see `applicableGlossary`).
+    public var glossary: [GlossaryEntry]
 
-    public init(source: Language?, target: Language, style: TranslationStyle = .natural) {
+    public init(
+        source: Language?,
+        target: Language,
+        style: TranslationStyle = .natural,
+        glossary: [GlossaryEntry] = []
+    ) {
         self.source = source
         self.target = target
         self.style = style
+        self.glossary = glossary
     }
 
     /// True when the text stays in the same language and only the style changes.

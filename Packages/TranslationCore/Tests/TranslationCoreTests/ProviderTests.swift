@@ -189,3 +189,58 @@ final class StyleTests: XCTestCase {
         XCTAssertNil(pirate)
     }
 }
+
+
+final class GlossaryTests: XCTestCase {
+    private let keepBrand = GlossaryEntry(term: "OneTongue")
+    private let bank = GlossaryEntry(term: "bank", translation: "orilla", language: "es")
+
+    func testMarksTermsAndEscapesText() {
+        let result = GlossaryMarkup.protect("I love onetongue & <tags>", with: [keepBrand])
+        XCTAssertTrue(result.changed)
+        XCTAssertEqual(result.text, "I love <x>onetongue</x> &amp; &lt;tags&gt;")
+        XCTAssertEqual(GlossaryMarkup.restore("Me encanta <x>onetongue</x> &amp; &lt;tags&gt;"), "Me encanta onetongue & <tags>")
+    }
+
+    func testFixedTranslationAndWholeWordsOnly() {
+        let result = GlossaryMarkup.protect("The bank, not the banker.", with: [bank])
+        XCTAssertEqual(result.text, "The <x>orilla</x>, not the banker.")
+    }
+
+    func testLongestTermWins() {
+        let result = GlossaryMarkup.protect("New York", with: [GlossaryEntry(term: "York"), GlossaryEntry(term: "New York")])
+        XCTAssertEqual(result.text, "<x>New York</x>")
+    }
+
+    func testEntriesApplyPerLanguage() {
+        let spanish = LanguagePair(source: .english, target: Language("es"), glossary: [keepBrand, bank])
+        let german = LanguagePair(source: .english, target: Language("de"), glossary: [keepBrand, bank])
+        XCTAssertEqual(spanish.applicableGlossary.count, 2)
+        XCTAssertEqual(german.applicableGlossary, [keepBrand])
+    }
+
+    func testPromptListsGlossary() {
+        let pair = LanguagePair(source: .english, target: Language("es"), glossary: [keepBrand, bank])
+        let prompt = TranslationPrompt.system(for: pair)
+        XCTAssertTrue(prompt.contains("Keep \"OneTongue\" exactly as it is."))
+        XCTAssertTrue(prompt.contains("Translate \"bank\" as \"orilla\"."))
+    }
+
+    func testDeepLKeepsTermsWithIgnoredTags() async throws {
+        let client = FakeHTTPClient(body: #"{"translations":[{"text":"Me encanta <x>OneTongue</x>"}]}"#)
+        let provider = DeepLProvider(apiKey: "k:fx", client: client)
+        let pair = LanguagePair(source: .english, target: Language("es"), glossary: [keepBrand])
+        let result = try await provider.translate("I love OneTongue", pair: pair)
+        XCTAssertEqual(result, "Me encanta OneTongue")
+        XCTAssertEqual(client.lastJSON["tag_handling"] as? String, "xml")
+        XCTAssertEqual(client.lastJSON["ignore_tags"] as? [String], ["x"])
+    }
+
+    func testDeepLSendsPlainTextWithoutGlossaryHits() async throws {
+        let client = FakeHTTPClient(body: #"{"translations":[{"text":"Hola"}]}"#)
+        let provider = DeepLProvider(apiKey: "k:fx", client: client)
+        _ = try await provider.translate("Hello & bye", pair: LanguagePair(source: .english, target: Language("es"), glossary: [keepBrand]))
+        XCTAssertNil(client.lastJSON["tag_handling"])
+        XCTAssertEqual(client.lastJSON["text"] as? [String], ["Hello & bye"])
+    }
+}

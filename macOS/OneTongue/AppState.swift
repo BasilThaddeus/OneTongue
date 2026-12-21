@@ -71,7 +71,29 @@ final class AppState {
 
     func pair(for bundleID: String?) -> LanguagePair {
         let (source, target) = languages(for: bundleID)
-        return LanguagePair(source: source, target: target, style: effectiveStyle(for: bundleID))
+        return LanguagePair(
+            source: source,
+            target: target,
+            style: effectiveStyle(for: bundleID),
+            glossary: engine.supportsGlossary ? glossary : []
+        )
+    }
+
+    // MARK: - Glossary
+
+    /// Terms to keep as they are or always translate a fixed way.
+    var glossary: [GlossaryEntry] {
+        get {
+            guard let data = defaults.data(forKey: Keys.glossary),
+                  let entries = try? JSONDecoder().decode([GlossaryEntry].self, from: data)
+            else { return [] }
+            return entries
+        }
+        set {
+            guard newValue != glossary, let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Keys.glossary)
+            notify()
+        }
     }
 
     func languages(for bundleID: String?) -> (source: Language, target: Language) {
@@ -549,6 +571,7 @@ final class AppState {
         static let customStyle = "customStyle"
         static let rules = "appRules"
         static let meaning = "showsMeaning"
+        static let glossary = "glossary"
         static let setupDone = "setupCompleted"
         static let engine = "engine"
         static let serverURL = "customServerURL"

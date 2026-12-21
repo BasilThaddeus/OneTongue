@@ -94,6 +94,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var rules: [AppRule] = []
     @Published private(set) var activeApp: AppState.ActiveApp?
     @Published private(set) var canReadSelection = SelectedText.isTrusted
+    @Published private(set) var glossary: [GlossaryEntry] = []
+    /// Every language the engine handles, for the glossary's per-language choice.
+    @Published private(set) var allLanguages: [Language] = []
 
     @Published var showsMenuBarItem = true {
         didSet { AppState.shared.showsMenuBarItem = showsMenuBarItem }
@@ -147,6 +150,8 @@ final class SettingsModel: ObservableObject {
         rules = state.rules
         activeApp = state.activeApp
         canReadSelection = SelectedText.isTrusted
+        glossary = state.glossary
+        allLanguages = state.supportedLanguages
 
         if engine == .deepl, hasSavedKey, usage == nil, usageMessage == nil {
             refreshUsage()
@@ -279,6 +284,31 @@ final class SettingsModel: ObservableObject {
         )
     }
 
+    // MARK: Glossary
+
+    func addGlossaryEntry() {
+        AppState.shared.glossary.append(GlossaryEntry(term: ""))
+    }
+
+    func removeGlossaryEntry(_ entry: GlossaryEntry) {
+        AppState.shared.glossary.removeAll { $0.id == entry.id }
+    }
+
+    /// A binding to one field of a glossary entry, writing through AppState.
+    func binding<Value>(_ entry: GlossaryEntry, _ keyPath: WritableKeyPath<GlossaryEntry, Value>) -> Binding<Value> {
+        Binding(
+            get: { [weak self] in (self?.glossary.first { $0.id == entry.id } ?? entry)[keyPath: keyPath] },
+            set: { value in
+                var entries = AppState.shared.glossary
+                guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+                entries[index][keyPath: keyPath] = value
+                AppState.shared.glossary = entries
+            }
+        )
+    }
+
+    var glossarySupported: Bool { engine.supportsGlossary }
+
     func targetLanguages(for rule: AppRule) -> [Language] {
         Self.including(rule.target, in: AppState.shared.targetLanguages(from: Language(rule.source)))
     }
@@ -321,6 +351,8 @@ struct SettingsView: View {
             }
 
             appsSection
+
+            glossarySection
 
             Section {
                 Toggle("Translate as I type", isOn: $model.isEnabled)
@@ -382,6 +414,47 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 520, idealWidth: 540, minHeight: 500, idealHeight: 720)
+    }
+
+    private var glossarySection: some View {
+        Section {
+            ForEach(model.glossary) { entry in
+                HStack(spacing: 8) {
+                    TextField("Term", text: model.binding(entry, \.term), prompt: Text("Word or name"))
+                        .labelsHidden()
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    TextField("Translation", text: model.binding(entry, \.translation), prompt: Text("Keep as is"))
+                        .labelsHidden()
+                    Picker("Language", selection: model.binding(entry, \.language)) {
+                        Text("All languages").tag(String?.none)
+                        ForEach(model.allLanguages, id: \.code) { language in
+                            Text(model.name(for: language)).tag(String?.some(language.code))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 130)
+                    Button {
+                        model.removeGlossaryEntry(entry)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove")
+                }
+            }
+            Button {
+                model.addGlossaryEntry()
+            } label: {
+                Label("Add Term", systemImage: "plus")
+            }
+        } header: {
+            Text("Glossary")
+        } footer: {
+            Text(model.glossarySupported
+                 ? "Names and terms to keep as they are, or to always translate a fixed way. Leave the translation empty to keep a term unchanged."
+                 : "Apple's on-device engine can't follow a glossary. Choose DeepL, Claude, OpenAI or a local model to use it.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 
     private var appsSection: some View {

@@ -22,6 +22,15 @@ public enum TranslationPrompt {
         } else {
             lines.append("Keep the meaning, tone and formality. Keep names, numbers, URLs, emoji and punctuation.")
         }
+        let glossary = pair.applicableGlossary
+        if !glossary.isEmpty {
+            lines.append("Follow this glossary exactly:")
+            for entry in glossary {
+                lines.append(entry.keepsTerm
+                    ? "- Keep \"\(entry.term)\" exactly as it is."
+                    : "- Translate \"\(entry.term)\" as \"\(entry.translation)\".")
+            }
+        }
         lines.append("Reply with the translation only: no quotes, notes, explanations or alternatives.")
         return lines.joined(separator: "\n")
     }

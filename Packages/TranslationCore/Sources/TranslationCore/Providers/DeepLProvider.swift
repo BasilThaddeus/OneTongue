@@ -65,11 +65,15 @@ public struct DeepLProvider: TranslationProvider {
         if pair.style.needsAI {
             throw TranslationError.notReady("DeepL can't do the \(pair.style.name) style. Choose Natural, Casual or Formal, or an AI engine.")
         }
+        // Glossary terms are wrapped in a tag DeepL is told to leave untouched.
+        let marked = GlossaryMarkup.protect(text, with: pair.applicableGlossary)
         let body = TranslateRequest(
-            text: [text],
+            text: [marked.changed ? marked.text : text],
             target_lang: Self.targetCode(for: pair.target),
             source_lang: pair.source.map(Self.sourceCode(for:)),
-            formality: pair.style.formality.map { $0 == .more ? "prefer_more" : "prefer_less" }
+            formality: pair.style.formality.map { $0 == .more ? "prefer_more" : "prefer_less" },
+            tag_handling: marked.changed ? "xml" : nil,
+            ignore_tags: marked.changed ? [GlossaryMarkup.tag] : nil
         )
         let request = try HTTP.jsonRequest(
             url: endpoint,
@@ -82,7 +86,7 @@ public struct DeepLProvider: TranslationProvider {
         else {
             throw TranslationError.providerFailure("DeepL sent a response OneTongue couldn't read.")
         }
-        return first.text
+        return marked.changed ? GlossaryMarkup.restore(first.text) : first.text
     }
 
     public func availability(for pair: LanguagePair) async -> ProviderAvailability {
@@ -110,6 +114,8 @@ public struct DeepLProvider: TranslationProvider {
         let target_lang: String
         let source_lang: String?
         let formality: String?
+        let tag_handling: String?
+        let ignore_tags: [String]?
     }
 
     private struct TranslateResponse: Decodable {
