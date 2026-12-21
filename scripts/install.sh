@@ -14,9 +14,22 @@ fi
 echo "→ Generating Xcode project"
 (cd macOS && xcodegen generate --quiet)
 
+# Sign with a free "Apple Development" certificate when there is one. Its signature stays
+# the same from build to build, so macOS keeps OneTongue's Accessibility and Keychain
+# permissions across updates. Without one, the build is ad-hoc signed and macOS treats
+# every rebuild as a new app.
+SIGNING=()
+if security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Development"; then
+  echo "→ Signing with your Apple Development certificate"
+  SIGNING=(CODE_SIGN_IDENTITY="Apple Development" CODE_SIGN_STYLE=Manual)
+else
+  echo "→ No Apple Development certificate found: using an ad-hoc signature"
+  echo "  (permissions will need granting again after each rebuild; see docs/SIGNING.md)"
+fi
+
 echo "→ Building (Release)"
 xcodebuild -project macOS/OneTongue.xcodeproj -scheme OneTongue -configuration Release \
-  -derivedDataPath build -quiet build
+  -derivedDataPath build -quiet "${SIGNING[@]}" build
 
 APP="build/Build/Products/Release/OneTongue.app"
 DEST="$HOME/Library/Input Methods"

@@ -17,7 +17,7 @@ final class ReadingController {
     func translateSelection() {
         guard SelectedText.isTrusted else {
             ReadingPanel.shared.show(.needsPermission)
-            SelectedText.requestTrust()
+            SelectedText.requestTrustOnce()
             return
         }
         Task {
@@ -96,6 +96,17 @@ final class ReadingController {
 /// Reads the selected text of the focused element in whichever app is in front.
 enum SelectedText {
     static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    @MainActor private static var hasAskedThisLaunch = false
+
+    /// Shows macOS's prompt at most once per launch; after that, only OneTongue's own
+    /// panel explains what to do, so people aren't nagged on every key press.
+    @MainActor
+    static func requestTrustOnce() {
+        guard !hasAskedThisLaunch else { return }
+        hasAskedThisLaunch = true
+        requestTrust()
+    }
 
     /// Shows macOS's prompt to allow OneTongue in Privacy & Security → Accessibility.
     static func requestTrust() {
@@ -388,7 +399,7 @@ private struct ReadingView: View {
             case .needsPermission:
                 Text("Allow OneTongue to read selected text")
                     .font(.headline)
-                Text("Turn on OneTongue in System Settings → Privacy & Security → Accessibility, then try again. Or right-click selected text and choose Services → Translate with OneTongue, which needs no permission.")
+                Text("Turn on OneTongue in System Settings → Privacy & Security → Accessibility, then try again. If it's already on, remove it with the minus button and add it again: each new build needs fresh permission. Or right-click selected text and choose Services → Translate with OneTongue, which needs no permission.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
