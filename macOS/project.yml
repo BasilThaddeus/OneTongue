@@ -23,8 +23,8 @@ targets:
     platform: macOS
     sources:
       - path: OneTongue
-    resources:
       - path: Resources
+        buildPhase: resources
     dependencies:
       - package: TranslationCore
         product: TranslationCore
@@ -41,15 +41,15 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSPrincipalClass: NSApplication
-        # Input methods run in the background with no Dock icon.
-        LSBackgroundOnly: true
+        # No Dock icon, but the app can still show its menu bar item and settings window.
+        LSUIElement: true
         # InputMethodKit wiring.
         InputMethodConnectionName: OneTongue_1_Connection
         InputMethodServerControllerClass: OneTongueInputController
         TISInputSourceID: com.onetongue.inputmethod.OneTongue
         TISIntendedLanguage: en
         tsInputMethodCharacterRepertoireKey: [Latn]
-        tsInputMethodIconFileKey: icon.tiff
+        tsInputMethodIconFileKey: icon.pdf
         TISIconIsTemplate: true
         NSHumanReadableCopyright: "Copyright © 2026 OneTongue contributors. GPL-3.0."
     settings:

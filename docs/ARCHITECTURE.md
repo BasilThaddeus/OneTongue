@@ -20,6 +20,8 @@ Compared with an app that watches keystrokes and rewrites text fields, an input 
 │                       text, commit, menu                 │
 │ PreviewPanel          floating panel with the English    │
 │ AppState              settings, chosen engine, cache     │
+│ StatusItemController  menu bar item                      │
+│ SettingsWindow        SwiftUI settings, Keychain keys    │
 └───────────────┬──────────────────────────────────────────┘
                 │ submit(buffer) / updates
 ┌───────────────▼──────── Packages/TranslationCore ────────┐
@@ -28,6 +30,8 @@ Compared with an app that watches keystrokes and rewrites text fields, an input 
 │ Whitespace            keeps spaces around translations   │
 │ TranslationProvider   protocol every engine implements   │
 │   ├ MockTranslationProvider      (tests, UI development) │
+│   ├ OpenAICompatibleProvider     (OpenAI, Ollama, …)     │
+│   ├ AnthropicProvider / DeepLProvider                    │
 │   └ AppleTranslationProvider     (on-device, macOS 26+)  │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -48,7 +52,17 @@ Re-translating the whole sentence each time is what makes the output correct its
 
 ## Settings
 
-Settings are stored in `UserDefaults` for the bundle `com.onetongue.inputmethod.OneTongue`: `translationEnabled`, `targetLanguage` and, for development, `provider` (`mock`). A settings app is planned; until then the input menu lets you pick the target language and toggle translation.
+`AppState` owns the settings and the current engine. Preferences live in `UserDefaults` for the bundle `com.onetongue.inputmethod.OneTongue` (`translationEnabled`, `targetLanguage`, `engine`, `model.<engine>`, `customServerURL`, `showsMenuBarItem`, and `provider` = `mock` for development). API keys are stored in the Keychain (`Keychain.swift`), under the service `com.onetongue.api-keys`.
+
+Changing a setting posts `AppState.didChange`. Each input controller then reconfigures its `LiveTranslator` through the same ordered queue as the keystrokes, the menu bar item refreshes, and the settings window reloads.
+
+The process is an `LSUIElement` app (no Dock icon), so it can show:
+
+- a **menu bar item** (`StatusItemController`): on/off, target language, engine, Settings;
+- a **settings window** (`SettingsWindow.swift`, SwiftUI): engine, API key, model, server URL, a Test button;
+- the **input menu** entries macOS shows for the input source (`MenuBuilder` with the `.inputMenu` style).
+
+Keystrokes typed into OneTongue's own windows are passed straight through, so an API key is never translated.
 
 ## Future platforms
 

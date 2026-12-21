@@ -15,6 +15,7 @@ guard let server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main
 
 MainActor.assumeIsolated {
     AppState.shared.start()
+    StatusItemController.shared.start()
 }
 
 withExtendedLifetime(server) {

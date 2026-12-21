@@ -13,9 +13,21 @@ OneTongue is a keyboard input method for macOS that translates as you type. Swit
 3. Type in English. The translation shows underlined in the text field, and your English appears in a small panel under the cursor.
 4. Press **Return** or **Tab** to insert the translation, or **Esc** to insert your English instead.
 
-Pick the target language from the input menu in the menu bar.
+Pick the target language and engine from OneTongue's icon in the menu bar, or open **Settings…** there.
 
-By default, translation runs **on your Mac** with Apple's Translation framework. It's free, works offline, and your text never leaves the computer. Cloud and LLM engines are planned (see the roadmap).
+## Translation engines
+
+| Engine | What you need | Where your text goes |
+|---|---|---|
+| **Apple (on-device)**, the default | Languages downloaded in System Settings → General → Language & Region → Translation Languages | Stays on your Mac |
+| **OpenAI** | Your own [API key](https://platform.openai.com/api-keys) | OpenAI |
+| **Claude (Anthropic)** | Your own [API key](https://console.anthropic.com/settings/keys) | Anthropic |
+| **DeepL** | Your own [API key](https://www.deepl.com/your-account/keys) (the free plan works) | DeepL |
+| **Custom / local server** | Any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, OpenRouter, Groq… | Wherever that server runs |
+
+API keys are stored in the macOS Keychain, never in files. Use **Test** in Settings to check an engine before typing with it.
+
+To use a local model with [Ollama](https://ollama.com): install it, run `ollama pull <model>`, then choose **Custom / local server** with the URL `http://localhost:11434/v1` and that model name.
 
 ## Requirements
 
@@ -63,8 +75,10 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit together
 
 - [x] Shared translation core with debouncing, stale-result dropping and caching
 - [x] macOS input method with inline live translation (Apple on-device)
-- [ ] Settings app: custom shortcut, source language, engine choice
-- [ ] More engines: DeepL, Google, LLMs (Claude, OpenAI), local models (Ollama)
+- [x] Bring-your-own-key engines: OpenAI, Claude, DeepL, any OpenAI-compatible server (incl. Ollama)
+- [x] Menu bar item and settings window
+- [ ] Bundled on-device model (llama.cpp), downloaded on first launch
+- [ ] Custom shortcut, source languages other than English
 - [ ] Signed and notarized releases, Homebrew cask
 - [ ] Windows (TSF), Linux (IBus/Fcitx), iOS keyboard
 

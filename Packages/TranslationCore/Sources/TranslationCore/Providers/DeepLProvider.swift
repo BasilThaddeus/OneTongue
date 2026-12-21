@@ -1,0 +1,77 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// DeepL's translation API. Free-plan keys end in ":fx" and use a different host.
+public struct DeepLProvider: TranslationProvider {
+    public let id = "deepl"
+    public let displayName = "DeepL"
+    private let apiKey: String
+    private let client: any HTTPClient
+
+    public init(apiKey: String, client: any HTTPClient = URLSessionHTTPClient()) {
+        self.apiKey = apiKey
+        self.client = client
+    }
+
+    var endpoint: URL {
+        apiKey.hasSuffix(":fx")
+            ? URL(string: "https://api-free.deepl.com/v2/translate")!
+            : URL(string: "https://api.deepl.com/v2/translate")!
+    }
+
+    public func translate(_ text: String, pair: LanguagePair) async throws -> String {
+        guard !apiKey.isEmpty else {
+            throw TranslationError.notReady("Add your DeepL API key in OneTongue Settings.")
+        }
+        let body = TranslateRequest(
+            text: [text],
+            target_lang: Self.targetCode(for: pair.target),
+            source_lang: pair.source.map(Self.sourceCode(for:))
+        )
+        let request = try HTTP.jsonRequest(
+            url: endpoint,
+            headers: ["Authorization": "DeepL-Auth-Key \(apiKey)"],
+            body: body
+        )
+        let data = try await HTTP.send(request, with: client, service: displayName)
+        guard let response = try? JSONDecoder().decode(TranslateResponse.self, from: data),
+              let first = response.translations.first
+        else {
+            throw TranslationError.providerFailure("DeepL sent a response OneTongue couldn't read.")
+        }
+        return first.text
+    }
+
+    public func availability(for pair: LanguagePair) async -> ProviderAvailability {
+        apiKey.isEmpty ? .needsSetup("Add your DeepL API key in OneTongue Settings.") : .ready
+    }
+
+    /// DeepL wants regional variants for a few target languages.
+    static func targetCode(for language: Language) -> String {
+        switch language.code.lowercased() {
+        case "en": return "EN-US"
+        case "pt": return "PT-BR"
+        case "zh", "zh-hans": return "ZH-HANS"
+        case "zh-hant": return "ZH-HANT"
+        default: return language.code.uppercased()
+        }
+    }
+
+    /// Source languages never take a region.
+    static func sourceCode(for language: Language) -> String {
+        String(language.code.split(separator: "-").first ?? Substring(language.code)).uppercased()
+    }
+
+    private struct TranslateRequest: Encodable {
+        let text: [String]
+        let target_lang: String
+        let source_lang: String?
+    }
+
+    private struct TranslateResponse: Decodable {
+        struct Translation: Decodable { let text: String }
+        let translations: [Translation]
+    }
+}

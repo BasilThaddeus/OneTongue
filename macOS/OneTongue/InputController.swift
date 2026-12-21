@@ -25,6 +25,7 @@ final class OneTongueInputController: IMKInputController {
     private enum Command {
         case submit(String)
         case reset
+        case configure(any TranslationProvider, LanguagePair)
     }
 
     private let translator: LiveTranslator
@@ -42,6 +43,9 @@ final class OneTongueInputController: IMKInputController {
     private var status: Status = .idle
     private var isCommitting = false
     private var typedDuringCommit = ""
+    /// What the translator was last configured with, to skip unrelated setting changes.
+    private var configuredRevision = -1
+    private var configuredPair: LanguagePair?
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
         let (translator, commands, stream) = MainActor.assumeIsolated {
@@ -63,6 +67,9 @@ final class OneTongueInputController: IMKInputController {
                 switch command {
                 case .submit(let text): await translator.submit(text)
                 case .reset: await translator.reset()
+                case .configure(let provider, let pair):
+                    await translator.setProvider(provider)
+                    await translator.setConfiguration(.init(pair: pair))
                 }
             }
         })
@@ -127,6 +134,9 @@ final class OneTongueInputController: IMKInputController {
 
     @MainActor
     private func handleKeyDown(_ event: NSEvent) -> Bool {
+        // Typing in OneTongue's own settings window (e.g. an API key) must never be translated.
+        if client()?.bundleIdentifier() == Bundle.main.bundleIdentifier { return false }
+
         if isCommitting {
             // A commit is waiting for its translation; hold on to what's typed meanwhile.
             if let characters = event.characters, characters.isTypedText,
@@ -304,9 +314,6 @@ final class OneTongueInputController: IMKInputController {
     @MainActor
     private func toggleTranslation() {
         let state = AppState.shared
-        if state.isTranslationEnabled, !buffer.isEmpty {
-            commitTranslation()
-        }
         state.isTranslationEnabled.toggle()
         let message = state.isTranslationEnabled
             ? "Translation on: \(state.pairLabel)"
@@ -316,10 +323,17 @@ final class OneTongueInputController: IMKInputController {
 
     @MainActor
     private func settingsChanged() {
-        let pair = AppState.shared.pair
-        let translator = self.translator
-        Task { await translator.setConfiguration(.init(pair: pair)) }
-        if !buffer.isEmpty {
+        let state = AppState.shared
+        if !state.isTranslationEnabled {
+            if !buffer.isEmpty { commitTranslation() }
+            return
+        }
+        guard state.providerRevision != configuredRevision || state.pair != configuredPair else { return }
+        configuredRevision = state.providerRevision
+        configuredPair = state.pair
+        // Queued with the keystrokes, so it can't overtake (or be overtaken by) a submit.
+        commands.yield(.configure(state.provider, state.pair))
+        if !buffer.isEmpty, !isCommitting {
             freshTranslation = nil
             previousTranslation = ""
             bufferChanged()
@@ -328,60 +342,32 @@ final class OneTongueInputController: IMKInputController {
 
     @MainActor
     private func buildMenu() -> NSMenu {
-        let state = AppState.shared
         let menu = NSMenu(title: "OneTongue")
-
-        let toggle = NSMenuItem(
-            title: state.isTranslationEnabled ? "Turn Translation Off" : "Turn Translation On",
-            action: #selector(toggleFromMenu(_:)),
-            keyEquivalent: "t"
-        )
-        toggle.keyEquivalentModifierMask = [.control, .option]
-        menu.addItem(toggle)
-        menu.addItem(.separator())
-
-        let header = NSMenuItem(title: "Translate English Into", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for language in state.supportedLanguages {
-            let item = NSMenuItem(
-                title: state.displayName(for: language),
-                action: #selector(selectTargetLanguage(_:)),
-                keyEquivalent: ""
-            )
-            item.representedObject = language.code
-            item.state = language == state.target ? .on : .off
-            item.indentationLevel = 1
-            menu.addItem(item)
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "OneTongue on GitHub…", action: #selector(openProjectPage(_:)), keyEquivalent: ""))
+        MenuBuilder.populate(menu, style: .inputMenu)
         return menu
     }
 
-    /// IMK passes menu actions a dictionary holding the chosen item.
+    /// InputMethodKit sends input-menu actions here, with a dictionary holding the chosen item.
     private static func menuItem(from sender: Any?) -> NSMenuItem? {
         if let item = sender as? NSMenuItem { return item }
         return (sender as? NSDictionary)?[kIMKCommandMenuItemName] as? NSMenuItem
     }
 
-    @objc private func toggleFromMenu(_ sender: Any?) {
+    @objc func toggleTranslation(_ sender: Any?) {
         MainActor.assumeIsolated { toggleTranslation() }
     }
 
-    @objc private func selectTargetLanguage(_ sender: Any?) {
-        guard let code = Self.menuItem(from: sender)?.representedObject as? String else { return }
-        MainActor.assumeIsolated {
-            AppState.shared.target = Language(code)
-            if !AppState.shared.isTranslationEnabled { AppState.shared.isTranslationEnabled = true }
-        }
+    @objc func selectTargetLanguage(_ sender: Any?) {
+        let item = Self.menuItem(from: sender)
+        MainActor.assumeIsolated { MenuActions.shared.selectTargetLanguage(item) }
     }
 
-    @objc private func openProjectPage(_ sender: Any?) {
-        if let url = URL(string: "https://github.com/BasilThaddeus/OneTongue") {
-            NSWorkspace.shared.open(url)
-        }
+    @objc func openSettings(_ sender: Any?) {
+        MainActor.assumeIsolated { MenuActions.shared.openSettings(nil) }
+    }
+
+    @objc func openProjectPage(_ sender: Any?) {
+        MainActor.assumeIsolated { MenuActions.shared.openProjectPage(nil) }
     }
 
     // MARK: - Helpers

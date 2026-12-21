@@ -36,3 +36,9 @@ jobs:
         run: |
           xcodebuild -project macOS/OneTongue.xcodeproj -scheme OneTongue \
             -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Check app bundle
+        run: |
+          APP=build/Build/Products/Debug/OneTongue.app
+          test -f "$APP/Contents/Resources/icon.pdf" || { echo "icon.pdf missing from the app bundle"; exit 1; }
+          plutil -extract tsInputMethodIconFileKey raw "$APP/Contents/Info.plist"
+          plutil -extract InputMethodServerControllerClass raw "$APP/Contents/Info.plist"
