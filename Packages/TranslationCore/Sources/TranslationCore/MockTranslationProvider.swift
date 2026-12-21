@@ -23,6 +23,11 @@ public final class MockTranslationProvider: TranslationProvider, @unchecked Send
 
     public var callCount: Int { lock.withLock { _callCount } }
 
+    public func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String] {
+        let base = try await translate(text, pair: pair)
+        return (1...count).map { "\(base) (\($0 + 1))" }
+    }
+
     public func translate(_ text: String, pair: LanguagePair) async throws -> String {
         lock.withLock { _callCount += 1 }
         if delay > .zero {

@@ -17,10 +17,16 @@ public protocol TranslationProvider: Sendable {
 
     /// Whether this pair can be translated right now.
     func availability(for pair: LanguagePair) async -> ProviderAvailability
+
+    /// Other good ways to translate `text` (not including the usual translation).
+    /// Engines that can't offer any return an empty list, which is the default.
+    func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String]
 }
 
 extension TranslationProvider {
     public func availability(for pair: LanguagePair) async -> ProviderAvailability { .ready }
+
+    public func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String] { [] }
 }
 
 public enum ProviderAvailability: Equatable, Sendable {

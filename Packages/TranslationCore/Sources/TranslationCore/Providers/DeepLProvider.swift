@@ -93,6 +93,18 @@ public struct DeepLProvider: TranslationProvider {
         apiKey.isEmpty ? .needsSetup("Add your DeepL API key in OneTongue Settings.") : .ready
     }
 
+    /// DeepL has no "other phrasings" option, but more and less formal versions differ
+    /// in languages with formal and informal forms (German, Spanish, French...).
+    public func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String] {
+        var results: [String] = []
+        for formality in [TranslationStyle.formal, TranslationStyle.casual] {
+            var variant = pair
+            variant.style = formality
+            if let text = try? await translate(text, pair: variant) { results.append(text) }
+        }
+        return results
+    }
+
     /// DeepL wants regional variants for a few target languages.
     static func targetCode(for language: Language) -> String {
         switch language.code.lowercased() {

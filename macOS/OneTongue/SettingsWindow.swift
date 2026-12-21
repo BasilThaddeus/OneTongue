@@ -59,6 +59,9 @@ final class SettingsModel: ObservableObject {
     @Published var showsMeaning = true {
         didSet { AppState.shared.showsMeaning = showsMeaning }
     }
+    @Published var detectsLanguage = true {
+        didSet { AppState.shared.detectsLanguage = detectsLanguage }
+    }
 
     // Engine
     @Published var engine: Engine = .apple {
@@ -135,6 +138,7 @@ final class SettingsModel: ObservableObject {
         if pause != state.pause { pause = state.pause }
         if translatesBySentence != state.translatesBySentence { translatesBySentence = state.translatesBySentence }
         if showsMeaning != state.showsMeaning { showsMeaning = state.showsMeaning }
+        if detectsLanguage != state.detectsLanguage { detectsLanguage = state.detectsLanguage }
         if engine != state.engine { engine = state.engine }
         let model = state.model(for: state.engine)
         if modelName != model { modelName = model }
@@ -357,6 +361,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Translate as I type", isOn: $model.isEnabled)
                 Toggle("Show what the translation means", isOn: $model.showsMeaning)
+                Toggle("Detect which language I'm typing", isOn: $model.detectsLanguage)
                 Picker("Translate after a pause of", selection: $model.pause) {
                     ForEach(AppState.Pause.allCases) { pause in
                         Text(pause.title).tag(pause)
@@ -366,7 +371,7 @@ struct SettingsView: View {
             } header: {
                 Text("Typing")
             } footer: {
-                Text("\"Show what the translation means\" translates each translation back into your language, so you can check it. It uses about twice as many requests.")
+                Text("\"Show what the translation means\" translates each translation back into your language, so you can check it. It uses about twice as many requests. \"Detect which language I'm typing\" translates the other way when you write in the other language; it works when both languages use the same alphabet, since the keyboard layout decides which letters you can type.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 

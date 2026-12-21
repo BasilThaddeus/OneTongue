@@ -12,6 +12,8 @@ enum KeyCode {
     static let s: UInt16 = 1
     static let z: UInt16 = 6
     static let r: UInt16 = 15
+    static let downArrow: UInt16 = 125
+    static let upArrow: UInt16 = 126
 }
 
 /// A key plus modifiers, e.g. ⌃⌥T. People can change OneTongue's shortcuts in Settings.

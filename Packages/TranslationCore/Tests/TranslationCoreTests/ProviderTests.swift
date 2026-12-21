@@ -244,3 +244,22 @@ final class GlossaryTests: XCTestCase {
         XCTAssertEqual(client.lastJSON["text"] as? [String], ["Hello & bye"])
     }
 }
+
+final class ProviderAlternativesTests: XCTestCase {
+    func testOpenAIAlternatives() async throws {
+        let client = FakeHTTPClient(body: #"{"choices":[{"message":{"content":"Hola\n2. Buenas\n- ¡Hola!"}}]}"#)
+        let provider = OpenAICompatibleProvider(apiKey: "k", model: "m", client: client)
+        let options = try await provider.alternatives(to: "Hello", pair: LanguagePair(source: .english, target: Language("es")), count: 3)
+        XCTAssertEqual(options, ["Hola", "Buenas", "¡Hola!"])
+        let system = (client.lastJSON["messages"] as? [[String: String]])?.first?["content"] ?? ""
+        XCTAssertTrue(system.contains("Give 3 different good translations"))
+    }
+
+    func testDeepLOffersFormalAndInformalVersions() async throws {
+        let client = FakeHTTPClient(body: #"{"translations":[{"text":"Wie geht es Ihnen?"}]}"#)
+        let provider = DeepLProvider(apiKey: "k:fx", client: client)
+        let options = try await provider.alternatives(to: "How are you?", pair: LanguagePair(source: .english, target: Language("de")), count: 3)
+        XCTAssertEqual(options.count, 2)
+        XCTAssertEqual(client.lastJSON["formality"] as? String, "prefer_less")
+    }
+}

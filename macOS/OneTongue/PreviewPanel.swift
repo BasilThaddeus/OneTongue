@@ -32,6 +32,7 @@ final class PreviewPanel {
     private let background = NSVisualEffectView()
     private let sourceLabel = NSTextField(labelWithString: "")
     private let meaningLabel = NSTextField(labelWithString: "")
+    private let optionsLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
     private var isShown = false
     private var hideWork: DispatchWorkItem?
@@ -75,6 +76,11 @@ final class PreviewPanel {
         meaningLabel.maximumNumberOfLines = 1
         meaningLabel.cell?.usesSingleLineMode = true
 
+        // Other ways to say it (after ↓): one line each, the chosen one highlighted.
+        optionsLabel.maximumNumberOfLines = 0
+        optionsLabel.cell?.wraps = false
+        optionsLabel.cell?.truncatesLastVisibleLine = true
+
         // Status: up to two lines (error messages can be long).
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.textColor = .secondaryLabelColor
@@ -84,6 +90,7 @@ final class PreviewPanel {
 
         background.addSubview(sourceLabel)
         background.addSubview(meaningLabel)
+        background.addSubview(optionsLabel)
         background.addSubview(statusLabel)
         panel.contentView = background
     }
@@ -92,13 +99,22 @@ final class PreviewPanel {
 
     /// Shows `source`, what the translation means (if known) and a status line next to
     /// `caret` (in screen coordinates).
-    func show(source: String, meaning: String? = nil, status: String, near caret: NSRect) {
+    func show(
+        source: String,
+        meaning: String? = nil,
+        options: [String]? = nil,
+        selected: Int = 0,
+        status: String,
+        near caret: NSRect
+    ) {
         hideWork?.cancel()
         hideWork = nil
         sourceLabel.stringValue = source
         sourceLabel.isHidden = source.isEmpty
         meaningLabel.stringValue = meaning.map { "Means: \($0)" } ?? ""
         meaningLabel.isHidden = meaning?.isEmpty ?? true
+        optionsLabel.attributedStringValue = Self.optionsText(options ?? [], selected: selected)
+        optionsLabel.isHidden = options?.isEmpty ?? true
         statusLabel.stringValue = status
 
         let size = layoutLabels()
@@ -197,7 +213,7 @@ final class PreviewPanel {
             return NSSize(width: min(ceil(size.width), maxTextWidth), height: ceil(size.height))
         }
 
-        let lines: [(NSTextField, NSSize)] = [sourceLabel, meaningLabel, statusLabel]
+        let lines: [(NSTextField, NSSize)] = [sourceLabel, meaningLabel, optionsLabel, statusLabel]
             .map { ($0, measure($0)) }
             .filter { $0.1.height > 0 }
         let textWidth = max(lines.map(\.1.width).max() ?? 0, Layout.minWidth - pad.left - pad.right)
@@ -213,6 +229,24 @@ final class PreviewPanel {
             y -= Layout.lineSpacing
         }
         return size
+    }
+
+    /// One line per option; the chosen one is bold, in the accent color, with a marker.
+    private static func optionsText(_ options: [String], selected: Int) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.paragraphSpacing = 3
+        let text = NSMutableAttributedString()
+        for (index, option) in options.enumerated() {
+            let isSelected = index == selected
+            let line = (isSelected ? "›  " : "    ") + option + (index < options.count - 1 ? "\n" : "")
+            text.append(NSAttributedString(string: line, attributes: [
+                .font: isSelected ? NSFont.systemFont(ofSize: 13, weight: .semibold) : NSFont.systemFont(ofSize: 13),
+                .foregroundColor: isSelected ? NSColor.controlAccentColor : NSColor.labelColor,
+                .paragraphStyle: paragraph,
+            ]))
+        }
+        return text
     }
 
     /// Below the caret when there's room, otherwise above it. Kept on screen.

@@ -40,9 +40,9 @@ final class ReadingController {
     /// Translates `text` into your language and shows it. Also used by the Services menu.
     func translate(_ text: String) {
         let state = AppState.shared
-        let pair = state.readingPair
+        let pair = state.readingPair(for: text)
         let provider = state.provider
-        let label = state.readingLabel
+        let label = state.readingLabel(for: pair)
         ReadingPanel.shared.show(.translating(original: text, label: label))
 
         Task {

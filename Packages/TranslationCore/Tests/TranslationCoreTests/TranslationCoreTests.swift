@@ -219,3 +219,75 @@ final class BackTranslationTests: XCTestCase {
         )
     }
 }
+
+/// Says text is Spanish when it contains "ñ" or common Spanish words, English otherwise.
+private struct FakeDetector: LanguageDetecting {
+    func likelihoods(of text: String, among candidates: [Language]) -> [Language: Double] {
+        let spanish = text.contains("ñ") || text.lowercased().contains(" el ") || text.lowercased().hasPrefix("hola")
+        return [Language("es"): spanish ? 0.95 : 0.05, .english: spanish ? 0.05 : 0.95]
+    }
+}
+
+final class DirectionTests: XCTestCase {
+    private let pair = LanguagePair(source: .english, target: Language("es"), style: .formal)
+
+    func testReversesWhenTypingTheTargetLanguage() {
+        let resolved = Direction.resolve(pair, for: "Hola, ¿cómo estás mañana?", detector: FakeDetector())
+        XCTAssertEqual(resolved.source, Language("es"))
+        XCTAssertEqual(resolved.target, .english)
+        XCTAssertEqual(resolved.style, .formal, "style and glossary carry over")
+    }
+
+    func testKeepsDirectionForSourceLanguageOrShortText() {
+        XCTAssertEqual(Direction.resolve(pair, for: "Good morning, how are you?", detector: FakeDetector()), pair)
+        XCTAssertEqual(Direction.resolve(pair, for: "Hola", detector: FakeDetector()), pair, "too short to be sure")
+        XCTAssertEqual(Direction.resolve(pair, for: "Hola, ¿cómo estás mañana?", detector: nil), pair)
+    }
+
+    func testLiveTranslatorReportsTheDirectionUsed() async throws {
+        let translator = LiveTranslator(
+            provider: MockTranslationProvider(),
+            configuration: .init(pair: pair, debounce: .zero, detectsDirection: true),
+            detector: FakeDetector()
+        )
+        await translator.submit("Hola, ¿cómo estás mañana?")
+        for await update in translator.updates {
+            guard case .translated(let text) = update.state else { continue }
+            XCTAssertEqual(text, "[en] Hola, ¿cómo estás mañana?")
+            XCTAssertEqual(update.pair?.target, .english)
+            break
+        }
+    }
+}
+
+final class AlternativesTests: XCTestCase {
+    func testParsesListsModelsReturn() {
+        let reply = """
+        1. La orilla del río es preciosa.
+        2) "La ribera del río es hermosa."
+        - La orilla del río es preciosa.
+        • Qué bonita es la orilla del río.
+
+        """
+        XCTAssertEqual(TranslationPrompt.parseAlternatives(reply), [
+            "La orilla del río es preciosa.",
+            "La ribera del río es hermosa.",
+            "Qué bonita es la orilla del río.",
+        ])
+    }
+
+    func testTranslatorSkipsCurrentTranslationAndKeepsSpacing() async throws {
+        let translator = LiveTranslator(
+            provider: MockTranslationProvider(),
+            configuration: .init(pair: LanguagePair(source: .english, target: Language("es")), debounce: .zero)
+        )
+        let options = try await translator.alternatives(for: "Hello ", count: 2)
+        XCTAssertEqual(options, ["[es] Hello (2) ", "[es] Hello (3) "])
+    }
+
+    func testPromptAsksForSeveralLines() {
+        let prompt = TranslationPrompt.alternatives(for: LanguagePair(source: .english, target: Language("es")), count: 3)
+        XCTAssertTrue(prompt.contains("Give 3 different good translations"))
+        XCTAssertFalse(prompt.contains("no quotes, notes, explanations or alternatives"))
+    }
+}

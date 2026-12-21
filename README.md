@@ -26,6 +26,8 @@ OneTongue is a keyboard (an input method) for macOS. Turn it on with a shortcut,
 - **See what it means:** the panel translates each translation back into your language, so you can check it before you send.
 - **Read replies too:** select text in any app and press ⌃⌥R to translate it into your language.
 - **Glossary:** names and terms to keep as they are, or to always translate a fixed way.
+- **Other ways to say it:** press ↓ while typing to pick from a few alternative translations.
+- **Knows which way to translate:** write in either of your two languages and OneTongue notices which one (for languages that share an alphabet, like English and Spanish).
 - **Choose your engine:** Apple's free on-device translation, or your own key for DeepL, Claude, OpenAI, or a local model through Ollama.
 - **Styles:** Natural, Casual, Formal, or something fun like Pirate or Shakespearean (AI engines).
 - **Per-app settings:** Armenian in WhatsApp, English in Mail, and never translate in Terminal.
@@ -46,6 +48,7 @@ OneTongue is a keyboard (an input method) for macOS. Turn it on with a shortcut,
 | ⌃⌥S | Swap the two languages |
 | ⌃⌥Z | Switch the text you just inserted between translation and original |
 | ⌃⌥R | Translate the selected text in any app into your language |
+| ↓ / ↑ (while typing) | Show other ways to say it and choose one; Return inserts it, Esc goes back |
 
 ⌃⌥R needs Accessibility access (System Settings → Privacy & Security → Accessibility) to read the selection. Without it, right-click selected text and choose **Services → Translate with OneTongue**.
 
@@ -115,6 +118,7 @@ docs/                       Architecture, contributor and release guides
 - [x] Any language pair, styles, per-app settings, undo, custom shortcuts
 - [x] Menu bar controls, settings window, installer and setup guide
 - [x] Back-translation check, translating selected text, glossary
+- [x] Automatic language detection, alternative translations
 - [ ] Signed and notarized downloads, Homebrew cask
 - [ ] Bundled on-device model, downloaded on first launch
 - [ ] Windows (TSF), Linux (IBus/Fcitx) and iOS keyboards

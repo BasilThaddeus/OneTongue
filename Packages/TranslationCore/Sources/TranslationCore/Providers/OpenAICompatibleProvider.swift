@@ -36,6 +36,15 @@ public struct OpenAICompatibleProvider: TranslationProvider {
     }
 
     public func translate(_ text: String, pair: LanguagePair) async throws -> String {
+        try await complete(system: TranslationPrompt.system(for: pair), user: text)
+    }
+
+    public func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String] {
+        let reply = try await complete(system: TranslationPrompt.alternatives(for: pair, count: count), user: text)
+        return TranslationPrompt.parseAlternatives(reply)
+    }
+
+    private func complete(system: String, user text: String) async throws -> String {
         var headers: [String: String] = [:]
         if let apiKey, !apiKey.isEmpty {
             headers["Authorization"] = "Bearer \(apiKey)"
@@ -43,7 +52,7 @@ public struct OpenAICompatibleProvider: TranslationProvider {
         let body = ChatRequest(
             model: model,
             messages: [
-                .init(role: "system", content: TranslationPrompt.system(for: pair)),
+                .init(role: "system", content: system),
                 .init(role: "user", content: text),
             ]
         )

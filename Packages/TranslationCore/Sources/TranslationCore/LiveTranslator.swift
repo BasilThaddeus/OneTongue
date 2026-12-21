@@ -19,17 +19,22 @@ public actor LiveTranslator {
         /// After each translation, translate it back into the source language so people
         /// can check what it says. Costs one more request per translation (cached).
         public var backTranslates: Bool
+        /// Notice when the text is written in the target language and translate it the
+        /// other way (needs a detector).
+        public var detectsDirection: Bool
 
         public init(
             pair: LanguagePair,
             debounce: Duration = .milliseconds(200),
             translatesBySentence: Bool = true,
-            backTranslates: Bool = false
+            backTranslates: Bool = false,
+            detectsDirection: Bool = false
         ) {
             self.pair = pair
             self.debounce = debounce
             self.translatesBySentence = translatesBySentence
             self.backTranslates = backTranslates
+            self.detectsDirection = detectsDirection
         }
     }
 
@@ -48,6 +53,16 @@ public actor LiveTranslator {
         /// The text this update is about.
         public let source: String
         public let state: State
+        /// The direction actually used, which differs from the configured one when the
+        /// text was detected to be in the other language. Set on `translated`.
+        public let pair: LanguagePair?
+
+        init(revision: Int, source: String, state: State, pair: LanguagePair? = nil) {
+            self.revision = revision
+            self.source = source
+            self.state = state
+            self.pair = pair
+        }
     }
 
     public nonisolated let updates: AsyncStream<Update>
@@ -56,6 +71,7 @@ public actor LiveTranslator {
     public private(set) var configuration: Configuration
     private var provider: any TranslationProvider
     private let cache: TranslationCache
+    private let detector: (any LanguageDetecting)?
 
     public private(set) var revision = 0
     private var pending: Task<Void, Never>?
@@ -64,11 +80,13 @@ public actor LiveTranslator {
     public init(
         provider: any TranslationProvider,
         configuration: Configuration,
-        cache: TranslationCache = TranslationCache()
+        cache: TranslationCache = TranslationCache(),
+        detector: (any LanguageDetecting)? = nil
     ) {
         self.provider = provider
         self.configuration = configuration
         self.cache = cache
+        self.detector = detector
         (updates, continuation) = AsyncStream.makeStream(of: Update.self, bufferingPolicy: .bufferingNewest(32))
     }
 
@@ -111,7 +129,32 @@ public actor LiveTranslator {
     /// Translates `text` right away, skipping the debounce. Use when committing.
     public func translateNow(_ text: String) async throws -> String {
         if let ready = latestTranslation(for: text) { return ready }
-        return try await translation(of: text, pair: configuration.pair)
+        return try await translation(of: text, pair: pair(for: text))
+    }
+
+    /// The direction to translate `text` in, after detection.
+    public func pair(for text: String) -> LanguagePair {
+        configuration.detectsDirection
+            ? Direction.resolve(configuration.pair, for: text, detector: detector)
+            : configuration.pair
+    }
+
+    /// Up to `count` other ways to translate `text`, after the current translation.
+    /// Empty when the engine can't offer alternatives.
+    public func alternatives(for text: String, count: Int = 3) async throws -> [String] {
+        let pair = pair(for: text)
+        let current = try await translateNow(text)
+        let parts = Whitespace.split(text)
+        guard !parts.core.isEmpty else { return [] }
+        let found = try await provider.alternatives(to: String(parts.core), pair: pair, count: count)
+        var seen: Set<String> = [Whitespace.split(current).core.lowercased()]
+        var result: [String] = []
+        for option in found {
+            let core = String(Whitespace.split(option).core)
+            guard !core.isEmpty, seen.insert(core.lowercased()).inserted else { continue }
+            result.append(String(parts.leading) + core + String(parts.trailing))
+        }
+        return Array(result.prefix(count))
     }
 
     /// Forgets the current text and drops any request in flight.
@@ -140,12 +183,13 @@ public actor LiveTranslator {
     private func perform(text: String, revision requested: Int) async {
         guard requested == revision else { return }
         do {
-            let result = try await translation(of: text, pair: configuration.pair)
+            let pair = pair(for: text)
+            let result = try await translation(of: text, pair: pair)
             guard requested == revision, !Task.isCancelled else { return }
             lastResult = (text, result)
-            continuation.yield(Update(revision: requested, source: text, state: .translated(result)))
+            continuation.yield(Update(revision: requested, source: text, state: .translated(result), pair: pair))
 
-            if configuration.backTranslates, let reverse = Self.reverse(of: configuration.pair) {
+            if configuration.backTranslates, let reverse = Self.reverse(of: pair) {
                 // A failed check isn't worth an error message: the translation itself worked.
                 if let meaning = try? await translation(of: result, pair: reverse),
                    requested == revision, !Task.isCancelled {

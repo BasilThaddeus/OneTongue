@@ -36,6 +36,33 @@ public enum TranslationPrompt {
     }
 }
 
+extension TranslationPrompt {
+    /// Asks for several different translations, one per line.
+    public static func alternatives(for pair: LanguagePair, count: Int) -> String {
+        system(for: pair).replacingOccurrences(
+            of: "Reply with the translation only: no quotes, notes, explanations or alternatives.",
+            with: "Give \(count) different good translations, each worded differently. Put each on its own line, with no numbering, quotes, notes or explanations."
+        )
+    }
+
+    /// Reads a list of translations from a reply, one per line, tolerating numbering,
+    /// bullets and quotes that models sometimes add anyway.
+    public static func parseAlternatives(_ reply: String) -> [String] {
+        var seen = Set<String>()
+        return reply
+            .split(whereSeparator: \.isNewline)
+            .map { line -> String in
+                var text = line.trimmingCharacters(in: .whitespaces)
+                if let range = text.range(of: #"^(\d+[.)]|[-*•])\s*"#, options: .regularExpression) {
+                    text.removeSubrange(range)
+                }
+                let quotes = CharacterSet(charactersIn: "\"“”«»'")
+                return text.trimmingCharacters(in: quotes.union(.whitespaces))
+            }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+}
+
 extension Language {
     /// The language's name in English, e.g. "Spanish". Falls back to the code.
     public var englishName: String {

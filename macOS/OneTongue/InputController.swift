@@ -12,6 +12,7 @@ import TranslationCore
 /// Keys:
 ///   Return / Enter / Tab  insert the translation
 ///   Esc                   insert what you typed, untranslated
+///   ↓ / ↑                 show other ways to say it, and choose one
 ///   Delete                remove the last typed character
 ///   ⌃⌥T                   turn translation on or off
 ///   ⌃⌥S                   swap the two languages
@@ -45,6 +46,13 @@ final class OneTongueInputController: IMKInputController {
     private var previousTranslation = ""
     /// The fresh translation translated back: what it says, for checking.
     private var meaning: String?
+    /// The direction the fresh translation used ("EN → ES"), which detection may flip.
+    private var translatedPairLabel: String?
+    /// Other ways to say it, shown after ↓: the current translation first.
+    private var alternatives: [String]?
+    private var selectedAlternative = 0
+    private var isLoadingAlternatives = false
+    private var noAlternativesMessage: String?
     private var status: Status = .idle
     private var isCommitting = false
     private var typedDuringCommit = ""
@@ -89,7 +97,8 @@ final class OneTongueInputController: IMKInputController {
             let translator = LiveTranslator(
                 provider: state.provider,
                 configuration: state.translatorConfiguration(for: nil),
-                cache: state.cache
+                cache: state.cache,
+                detector: NaturalLanguageDetector()
             )
             let (stream, continuation) = AsyncStream.makeStream(of: Command.self)
             return (translator, continuation, stream)
@@ -219,11 +228,32 @@ final class OneTongueInputController: IMKInputController {
         switch event.keyCode {
         case KeyCode.return, KeyCode.keypadEnter, KeyCode.tab:
             guard !buffer.isEmpty else { return false }
-            commitTranslation()
+            if let alternatives {
+                insert(alternatives[selectedAlternative], alternative: buffer)
+            } else {
+                commitTranslation()
+            }
             return true
         case KeyCode.escape:
             guard !buffer.isEmpty else { return false }
-            insert(buffer, alternative: freshTranslation)
+            if alternatives != nil || isLoadingAlternatives {
+                closeAlternatives()  // back to the usual translation; nothing is inserted
+            } else {
+                insert(buffer, alternative: freshTranslation)
+            }
+            return true
+        case KeyCode.downArrow:
+            guard !buffer.isEmpty else { return false }
+            if let alternatives {
+                selectedAlternative = min(selectedAlternative + 1, alternatives.count - 1)
+                render()
+            } else if !isLoadingAlternatives {
+                loadAlternatives()
+            }
+            return true
+        case KeyCode.upArrow where alternatives != nil:
+            selectedAlternative = max(selectedAlternative - 1, 0)
+            render()
             return true
         case KeyCode.delete:
             guard !buffer.isEmpty else { return false }
@@ -255,6 +285,11 @@ final class OneTongueInputController: IMKInputController {
     private func bufferChanged() {
         freshTranslation = nil
         meaning = nil
+        translatedPairLabel = nil
+        alternatives = nil
+        selectedAlternative = 0
+        isLoadingAlternatives = false
+        noAlternativesMessage = nil
         if buffer.isEmpty {
             previousTranslation = ""
             status = .idle
@@ -277,6 +312,7 @@ final class OneTongueInputController: IMKInputController {
             freshTranslation = text
             previousTranslation = text
             status = .translated
+            translatedPairLabel = update.pair.map(Self.label(for:))
         case .meaning(let text):
             meaning = text
         case .failed(let error):
@@ -297,7 +333,8 @@ final class OneTongueInputController: IMKInputController {
             return
         }
 
-        let inline = freshTranslation ?? (previousTranslation.isEmpty ? buffer : previousTranslation)
+        let chosen = alternatives.map { $0[selectedAlternative] }
+        let inline = chosen ?? freshTranslation ?? (previousTranslation.isEmpty ? buffer : previousTranslation)
         let marked = NSAttributedString(string: inline, attributes: [
             .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])
@@ -308,7 +345,9 @@ final class OneTongueInputController: IMKInputController {
         )
         PreviewPanel.shared.show(
             source: buffer,
-            meaning: freshTranslation == nil ? nil : meaning,
+            meaning: alternatives == nil && freshTranslation != nil ? meaning : nil,
+            options: alternatives,
+            selected: selectedAlternative,
             status: statusLine(),
             near: caretRect()
         )
@@ -316,12 +355,56 @@ final class OneTongueInputController: IMKInputController {
 
     @MainActor
     private func statusLine() -> String {
-        let pair = AppState.shared.pairLabel(for: clientBundleID)
+        let pair = translatedPairLabel ?? AppState.shared.pairLabel(for: clientBundleID)
+        if isLoadingAlternatives { return "\(pair): finding other ways to say it…" }
+        if alternatives != nil { return "↑↓ to choose, Return to insert, Esc to go back" }
+        if let noAlternativesMessage { return noAlternativesMessage }
+        let more = AppState.shared.engine.supportsAlternatives ? ", ↓ for more" : ""
         switch status {
-        case .idle, .translated: return "\(pair): Return to insert, Esc to keep original"
+        case .idle, .translated: return "\(pair): Return to insert\(more), Esc to keep original"
         case .translating: return "\(pair): translating…"
         case .failed(let message): return "\(pair): \(message)"
         }
+    }
+
+    private static func label(for pair: LanguagePair) -> String {
+        "\((pair.source?.code ?? "auto").uppercased()) → \(pair.target.code.uppercased())"
+    }
+
+    /// Asks the engine for other ways to say it (after ↓).
+    @MainActor
+    private func loadAlternatives() {
+        guard AppState.shared.engine.supportsAlternatives else {
+            noAlternativesMessage = "Apple's engine offers one translation. Try DeepL or an AI engine for alternatives."
+            render()
+            return
+        }
+        isLoadingAlternatives = true
+        render()
+        let text = buffer
+        let translator = self.translator
+        Task { @MainActor [weak self] in
+            let options = (try? await translator.alternatives(for: text, count: 3)) ?? []
+            let current = try? await translator.translateNow(text)
+            guard let self, self.buffer == text, self.isLoadingAlternatives else { return }
+            self.isLoadingAlternatives = false
+            if options.isEmpty || current == nil {
+                self.noAlternativesMessage = "No other ways to say this. Keep typing, or press Return."
+            } else {
+                self.freshTranslation = current
+                self.alternatives = [current!] + options
+                self.selectedAlternative = 1
+            }
+            self.render()
+        }
+    }
+
+    @MainActor
+    private func closeAlternatives() {
+        alternatives = nil
+        selectedAlternative = 0
+        isLoadingAlternatives = false
+        render()
     }
 
     /// Inserts the translation of the buffer, waiting briefly if it isn't ready.

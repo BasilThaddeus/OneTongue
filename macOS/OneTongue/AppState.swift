@@ -103,17 +103,22 @@ final class AppState {
         return (globalSource, globalTarget)
     }
 
-    /// For translating what you receive: from the other person's language (your target)
-    /// into yours (your source). Engines that can detect the language are left to do so.
-    var readingPair: LanguagePair {
+    /// For translating selected text: usually from the other person's language (your
+    /// target) into yours (your source). If the text is already in your language, it goes
+    /// the other way, so you can also check something you wrote.
+    func readingPair(for text: String) -> LanguagePair {
         let (yours, theirs) = languages(for: activeApp?.bundleID)
-        let from: Language? = engine == .apple ? theirs : nil
+        let detected = detectsLanguage ? NaturalLanguageDetector.dominantLanguage(of: text) : nil
+        if let detected, detected.base == yours.base, yours != theirs {
+            return LanguagePair(source: yours, target: theirs)
+        }
+        // Apple's engine needs to be told the source; the others detect it themselves.
+        let from: Language? = engine == .apple ? (detected ?? theirs) : detected
         return LanguagePair(source: from, target: yours)
     }
 
-    /// "Translated into English" (or "Armenian → English" when the source must be given).
-    var readingLabel: String {
-        let pair = readingPair
+    /// "Spanish → English", or "Translated into English" when the source isn't known.
+    func readingLabel(for pair: LanguagePair) -> String {
         if let from = pair.source {
             return "\(displayName(for: from)) → \(displayName(for: pair.target))"
         }
@@ -348,8 +353,15 @@ final class AppState {
             pair: pair(for: bundleID),
             debounce: .milliseconds(pause.rawValue),
             translatesBySentence: translatesBySentence,
-            backTranslates: showsMeaning
+            backTranslates: showsMeaning,
+            detectsDirection: detectsLanguage
         )
+    }
+
+    /// Notice which language you're typing (or selected) and translate the right way.
+    var detectsLanguage: Bool {
+        get { defaults.object(forKey: Keys.detect) as? Bool ?? true }
+        set { set(newValue, for: Keys.detect, current: detectsLanguage) }
     }
 
     /// Show what each translation means, by translating it back (one extra request each).
@@ -572,6 +584,7 @@ final class AppState {
         static let rules = "appRules"
         static let meaning = "showsMeaning"
         static let glossary = "glossary"
+        static let detect = "detectsLanguage"
         static let setupDone = "setupCompleted"
         static let engine = "engine"
         static let serverURL = "customServerURL"

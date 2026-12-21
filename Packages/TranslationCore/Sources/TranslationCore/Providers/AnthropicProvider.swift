@@ -27,13 +27,22 @@ public struct AnthropicProvider: TranslationProvider {
     }
 
     public func translate(_ text: String, pair: LanguagePair) async throws -> String {
+        try await complete(system: TranslationPrompt.system(for: pair), user: text)
+    }
+
+    public func alternatives(to text: String, pair: LanguagePair, count: Int) async throws -> [String] {
+        let reply = try await complete(system: TranslationPrompt.alternatives(for: pair, count: count), user: text)
+        return TranslationPrompt.parseAlternatives(reply)
+    }
+
+    private func complete(system: String, user text: String) async throws -> String {
         guard !apiKey.isEmpty else {
             throw TranslationError.notReady("Add your Anthropic API key in OneTongue Settings.")
         }
         let body = MessagesRequest(
             model: model,
             max_tokens: 1024,
-            system: TranslationPrompt.system(for: pair),
+            system: system,
             messages: [.init(role: "user", content: text)]
         )
         let request = try HTTP.jsonRequest(

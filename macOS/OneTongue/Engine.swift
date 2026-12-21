@@ -77,6 +77,9 @@ enum Engine: String, CaseIterable, Identifiable {
     /// Casual and Formal: AI engines and DeepL.
     var supportsFormality: Bool { supportsStyles || self == .deepl }
 
+    /// Apple's on-device engine offers only one translation.
+    var supportsAlternatives: Bool { self != .apple }
+
     /// Apple's on-device engine has no way to follow a glossary.
     var supportsGlossary: Bool { self != .apple }
 
