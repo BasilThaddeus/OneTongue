@@ -50,6 +50,17 @@ Compared with an app that watches keystrokes and rewrites text fields, an input 
 
 Re-translating the whole sentence each time is what makes the output correct itself: "I saw her duck" changes meaning when "…under the table" follows.
 
+## Installing and first launch
+
+`main.swift` checks where the app is running from (`Installer.swift`):
+
+- **From `~/Library/Input Methods`:** it's the input method. It starts the `IMKServer`, the menu bar item and, until setup is finished, the welcome window (`WelcomeWindow.swift`).
+- **From anywhere else** (a disk image, Applications): it only shows the installer, which copies the app into Input Methods, registers and enables the input source with the Text Input Sources API, opens the installed copy and quits.
+
+## Per-app settings
+
+`AppRule` gives one app (by bundle identifier) its own languages and style, or turns translation off there. When a text field gains focus, its controller tells `AppState` which app is active (`setActiveApp`). Language, style and swap changes from the menu bar or shortcuts then apply to that app's rule if it has one, otherwise to the global settings. Each controller configures its translator for its own app (`translatorConfiguration(for:)`). Settings edits the global values in its Languages and Style sections, and rules in the Apps section.
+
 ## Settings
 
 `AppState` owns the settings and the current engine. Preferences live in `UserDefaults` for the bundle `com.onetongue.inputmethod.OneTongue` (`translationEnabled`, `targetLanguage`, `engine`, `model.<engine>`, `customServerURL`, `showsMenuBarItem`, and `provider` = `mock` for development). API keys are stored in the Keychain (`Keychain.swift`), under the service `com.onetongue.api-keys`.

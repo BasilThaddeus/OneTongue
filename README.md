@@ -19,6 +19,10 @@ OneTongue is a keyboard input method for macOS that translates as you type. Swit
 | ⌃⌥S | Swap the two languages (e.g. reply in the other direction) |
 | ⌃⌥Z | Switch the text you just inserted between translation and original |
 
+You can change these shortcuts in Settings.
+
+**Per-app settings:** give an app its own languages and style (say, Armenian in WhatsApp and English in Mail), or turn translation off there. Use **Separate Settings for…** in the menu bar icon while you're in that app, or **Settings → Apps**.
+
 Choose the languages, engine and style from OneTongue's icon in the menu bar, or open **Settings…** there. You can type in any language, not just English; OneTongue switches to a matching keyboard layout (for example Armenian) automatically.
 
 **Styles:** Natural, Casual and Formal, plus fun ones (Pirate, Shakespearean, Gen Z, Cowboy) or your own description. Fun and custom styles need an AI engine (Claude, OpenAI or a local model); DeepL supports Casual and Formal. Set both languages to the same one to rewrite your own text in a style.
@@ -53,7 +57,9 @@ cd OneTongue
 make install
 ```
 
-Then add OneTongue in **System Settings → Keyboard → Text Input → Input Sources → Edit… → + → English → OneTongue**, and download your languages in **System Settings → General → Language & Region → Translation Languages**.
+The first time OneTongue starts, a setup guide walks you through turning it on, choosing languages and an engine, and trying it. You can reopen it from the menu bar icon (**Setup Guide…**).
+
+Opening `OneTongue.app` from anywhere other than `~/Library/Input Methods` (for example from a disk image) shows an installer that copies it there and turns it on. `make dmg` builds an unsigned disk image for testing this on your own Mac. Signed downloads will come later.
 
 Other commands:
 
@@ -62,6 +68,7 @@ Other commands:
 | `make test` | Runs the unit tests for the shared translation logic |
 | `make project` | Generates `macOS/OneTongue.xcodeproj` to open in Xcode |
 | `make build` | Debug build |
+| `make dmg` | Unsigned disk image for local testing (`build/OneTongue.dmg`) |
 
 To try the UI without downloading languages, use the mock engine:
 
@@ -87,8 +94,10 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit together
 - [x] macOS input method with inline live translation (Apple on-device)
 - [x] Bring-your-own-key engines: OpenAI, Claude, DeepL, any OpenAI-compatible server (incl. Ollama)
 - [x] Menu bar item and settings window
+- [x] Any source language, styles, sentence caching, undo, per-app settings, custom shortcuts
+- [x] Installer and first-launch setup guide
+- [ ] Signed and notarized downloads
 - [ ] Bundled on-device model (llama.cpp), downloaded on first launch
-- [ ] Custom shortcut, source languages other than English
 - [ ] Signed and notarized releases, Homebrew cask
 - [ ] Windows (TSF), Linux (IBus/Fcitx), iOS keyboard
 
