@@ -57,6 +57,12 @@ Re-translating the whole sentence each time is what makes the output correct its
 - **From `~/Library/Input Methods`:** it's the input method. It starts the `IMKServer`, the menu bar item and, until setup is finished, the welcome window (`WelcomeWindow.swift`).
 - **From anywhere else** (a disk image, Applications): it only shows the installer, which copies the app into Input Methods, registers and enables the input source with the Text Input Sources API, opens the installed copy and quits.
 
+## Checking and reading translations
+
+- **Back-translation.** With `backTranslates` on, `LiveTranslator` translates each finished translation back into the source language and publishes it as a `.meaning` update. The panel shows it as "Means: …".
+- **Translating what you receive** (`Reading.swift`). A Carbon hot key (⌃⌥R by default) reads the selected text of the focused element through the Accessibility API, off the main thread, and translates it from your target language into your source language (`readingPair`). The **Services → Translate with OneTongue** menu item (declared under `NSServices` in `project.yml`) does the same from the pasteboard and needs no permission. Results appear in `ReadingPanel`, a non-activating popover that closes when you click elsewhere.
+- **Glossary** (`Glossary.swift`). Entries travel with the `LanguagePair`. AI engines receive them as prompt instructions; for DeepL, `GlossaryMarkup` wraps matching terms in an `<x>` tag that DeepL is told to ignore, then removes the tags from the result.
+
 ## Per-app settings
 
 `AppRule` gives one app (by bundle identifier) its own languages and style, or turns translation off there. When a text field gains focus, its controller tells `AppState` which app is active (`setActiveApp`). Language, style and swap changes from the menu bar or shortcuts then apply to that app's rule if it has one, otherwise to the global settings. Each controller configures its translator for its own app (`translatorConfiguration(for:)`). Settings edits the global values in its Languages and Style sections, and rules in the Apps section.

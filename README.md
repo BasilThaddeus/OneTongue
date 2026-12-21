@@ -23,6 +23,9 @@ OneTongue is a keyboard (an input method) for macOS. Turn it on with a shortcut,
 
 - **Works everywhere you type:** Messages, Mail, Slack, browsers, documents. No copying and pasting.
 - **Any language to any language,** with a shortcut to swap direction when you reply.
+- **See what it means:** the panel translates each translation back into your language, so you can check it before you send.
+- **Read replies too:** select text in any app and press ⌃⌥R to translate it into your language.
+- **Glossary:** names and terms to keep as they are, or to always translate a fixed way.
 - **Choose your engine:** Apple's free on-device translation, or your own key for DeepL, Claude, OpenAI, or a local model through Ollama.
 - **Styles:** Natural, Casual, Formal, or something fun like Pirate or Shakespearean (AI engines).
 - **Per-app settings:** Armenian in WhatsApp, English in Mail, and never translate in Terminal.
@@ -42,6 +45,9 @@ OneTongue is a keyboard (an input method) for macOS. Turn it on with a shortcut,
 | ⌃⌥T | Turn translation on or off |
 | ⌃⌥S | Swap the two languages |
 | ⌃⌥Z | Switch the text you just inserted between translation and original |
+| ⌃⌥R | Translate the selected text in any app into your language |
+
+⌃⌥R needs Accessibility access (System Settings → Privacy & Security → Accessibility) to read the selection. Without it, right-click selected text and choose **Services → Translate with OneTongue**.
 
 You can change the shortcuts, languages, engine and style from OneTongue's icon in the menu bar or in **Settings**. To give an app its own languages, open the menu bar icon while you're in that app and choose **Separate Settings for** that app.
 
@@ -108,6 +114,7 @@ docs/                       Architecture, contributor and release guides
 - [x] Apple on-device, DeepL, Claude, OpenAI and local-model engines
 - [x] Any language pair, styles, per-app settings, undo, custom shortcuts
 - [x] Menu bar controls, settings window, installer and setup guide
+- [x] Back-translation check, translating selected text, glossary
 - [ ] Signed and notarized downloads, Homebrew cask
 - [ ] Bundled on-device model, downloaded on first launch
 - [ ] Windows (TSF), Linux (IBus/Fcitx) and iOS keyboards
