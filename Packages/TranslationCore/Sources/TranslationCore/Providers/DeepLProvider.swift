@@ -15,10 +15,47 @@ public struct DeepLProvider: TranslationProvider {
         self.client = client
     }
 
-    var endpoint: URL {
+    var baseURL: URL {
         apiKey.hasSuffix(":fx")
-            ? URL(string: "https://api-free.deepl.com/v2/translate")!
-            : URL(string: "https://api.deepl.com/v2/translate")!
+            ? URL(string: "https://api-free.deepl.com/v2")!
+            : URL(string: "https://api.deepl.com/v2")!
+    }
+
+    var endpoint: URL { baseURL.appendingPathComponent("translate") }
+
+    /// Characters used and allowed in the current billing period.
+    public struct Usage: Equatable, Sendable {
+        public let characterCount: Int
+        public let characterLimit: Int
+
+        public init(characterCount: Int, characterLimit: Int) {
+            self.characterCount = characterCount
+            self.characterLimit = characterLimit
+        }
+
+        /// 0…1
+        public var fraction: Double {
+            characterLimit > 0 ? min(1, Double(characterCount) / Double(characterLimit)) : 0
+        }
+    }
+
+    /// Asks DeepL how much of this period's allowance has been used.
+    public func usage() async throws -> Usage {
+        guard !apiKey.isEmpty else {
+            throw TranslationError.notReady("Add your DeepL API key in OneTongue Settings.")
+        }
+        var request = URLRequest(url: baseURL.appendingPathComponent("usage"), timeoutInterval: 20)
+        request.setValue("DeepL-Auth-Key \(apiKey)", forHTTPHeaderField: "Authorization")
+        let data = try await HTTP.send(request, with: client, service: displayName)
+        guard let response = try? JSONDecoder().decode(UsageResponse.self, from: data) else {
+            throw TranslationError.providerFailure("DeepL sent a usage report OneTongue couldn't read.")
+        }
+        return Usage(characterCount: response.character_count, characterLimit: response.character_limit)
+    }
+
+    private struct UsageResponse: Decodable {
+        let character_count: Int
+        let character_limit: Int
     }
 
     public func translate(_ text: String, pair: LanguagePair) async throws -> String {

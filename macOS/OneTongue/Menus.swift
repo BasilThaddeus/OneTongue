@@ -48,6 +48,30 @@ final class MenuActions: NSObject {
         SettingsWindowController.shared.show()
     }
 
+    @objc func openSetupGuide(_ sender: Any?) {
+        WelcomeWindowController.shared.show()
+    }
+
+    /// Gives the app you're typing in its own settings, or returns it to the global ones.
+    @objc func toggleAppRule(_ sender: Any?) {
+        let state = AppState.shared
+        guard let app = state.activeApp else { return }
+        if state.activeRule != nil {
+            state.removeRule(bundleID: app.bundleID)
+        } else {
+            state.addRule(bundleID: app.bundleID, name: app.name)
+        }
+    }
+
+    @objc func toggleNeverTranslate(_ sender: Any?) {
+        let state = AppState.shared
+        guard let app = state.activeApp else { return }
+        if state.activeRule == nil { state.addRule(bundleID: app.bundleID, name: app.name) }
+        guard var rule = state.activeRule else { return }
+        rule.neverTranslate.toggle()
+        state.replaceRule(rule)
+    }
+
     @objc func openProjectPage(_ sender: Any?) {
         if let url = URL(string: "https://github.com/BasilThaddeus/OneTongue") {
             NSWorkspace.shared.open(url)
@@ -76,20 +100,25 @@ enum MenuBuilder {
             return item
         }
 
+        func withShortcut(_ menuItem: NSMenuItem, _ action: Shortcut.Action) -> NSMenuItem {
+            let shortcut = Shortcut.current(action)
+            menuItem.keyEquivalent = shortcut.menuKeyEquivalent
+            menuItem.keyEquivalentModifierMask = shortcut.modifierFlags
+            return menuItem
+        }
+
         let header = NSMenuItem(title: "OneTongue (\(state.pairLabel), \(state.engine.title))", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
         let toggle = item(
             state.isTranslationEnabled ? "Turn Translation Off" : "Turn Translation On",
-            #selector(MenuActions.toggleTranslation(_:)), key: "t"
+            #selector(MenuActions.toggleTranslation(_:))
         )
-        toggle.keyEquivalentModifierMask = [.control, .option]
-        menu.addItem(toggle)
+        menu.addItem(withShortcut(toggle, .toggleTranslation))
         menu.addItem(.separator())
 
-        let swap = item("Swap Languages", #selector(MenuActions.swapLanguages(_:)), key: "s")
-        swap.keyEquivalentModifierMask = [.control, .option]
+        let swap = withShortcut(item("Swap Languages", #selector(MenuActions.swapLanguages(_:))), .swapLanguages)
 
         let languageItems = state.targetLanguages.map { language -> NSMenuItem in
             let languageItem = item(
@@ -103,6 +132,16 @@ enum MenuBuilder {
 
         switch style {
         case .statusItem:
+            if let app = state.activeApp {
+                let hasRule = state.activeRule != nil
+                let appHeader = NSMenuItem(
+                    title: hasRule ? "Settings for \(app.name)" : "Settings for All Apps",
+                    action: nil, keyEquivalent: ""
+                )
+                appHeader.isEnabled = false
+                menu.addItem(appHeader)
+            }
+
             let sources = NSMenuItem(title: "Type In: \(state.displayName(for: state.source))", action: nil, keyEquivalent: "")
             sources.submenu = NSMenu(title: "Type In")
             for language in state.supportedLanguages {
@@ -142,6 +181,17 @@ enum MenuBuilder {
             }
             menu.addItem(engines)
 
+            if let app = state.activeApp {
+                menu.addItem(.separator())
+                let separate = item("Separate Settings for \(app.name)", #selector(MenuActions.toggleAppRule(_:)))
+                separate.state = state.activeRule != nil ? .on : .off
+                separate.toolTip = "Give \(app.name) its own languages and style. Changes above then apply only to \(app.name)."
+                menu.addItem(separate)
+                let never = item("Never Translate in \(app.name)", #selector(MenuActions.toggleNeverTranslate(_:)))
+                never.state = state.activeRule?.neverTranslate == true ? .on : .off
+                menu.addItem(never)
+            }
+
         case .inputMenu:
             menu.addItem(swap)
             let languagesHeader = NSMenuItem(title: "Translate \(state.displayName(for: state.source)) Into", action: nil, keyEquivalent: "")
@@ -155,6 +205,9 @@ enum MenuBuilder {
 
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(MenuActions.openSettings(_:)), key: ","))
+        if style == .statusItem {
+            menu.addItem(item("Setup Guide…", #selector(MenuActions.openSetupGuide(_:))))
+        }
         menu.addItem(item("OneTongue on GitHub…", #selector(MenuActions.openProjectPage(_:))))
     }
 }

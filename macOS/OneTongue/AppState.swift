@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import TranslationCore
 import AppleTranslationProvider
@@ -43,58 +44,181 @@ final class AppState {
 
     // MARK: - Translation
 
+    /// The master switch (⌃⌥T). Apps can also be set to never translate.
     var isTranslationEnabled: Bool {
         get { defaults.object(forKey: Keys.enabled) as? Bool ?? true }
         set { set(newValue, for: Keys.enabled, current: isTranslationEnabled) }
     }
 
-    /// The language you type in.
+    /// Whether to translate in the app with this bundle identifier.
+    func isTranslating(in bundleID: String?) -> Bool {
+        isTranslationEnabled && !(rule(for: bundleID)?.neverTranslate ?? false)
+    }
+
+    /// The language you type in (for the app you're typing in, if it has its own rule).
     var source: Language {
-        get { Language(defaults.string(forKey: Keys.source) ?? "en") }
-        set {
-            guard newValue != source else { return }
-            defaults.set(newValue.code, forKey: Keys.source)
-            if newValue == target, !engine.supportsStyles {
-                defaults.set(Self.fallbackTarget(avoiding: newValue).code, forKey: Keys.target)
-            }
-            notify()
-        }
+        get { languages(for: activeApp?.bundleID).source }
+        set { setLanguages(source: newValue, target: nil, for: activeRule?.bundleID) }
     }
 
-    /// The language your text is translated into.
+    /// The language your text is translated into (per app, like `source`).
     var target: Language {
-        get { Language(defaults.string(forKey: Keys.target) ?? "es") }
-        set {
-            guard newValue != target else { return }
-            defaults.set(newValue.code, forKey: Keys.target)
-            if newValue == source, !engine.supportsStyles {
-                defaults.set(Self.fallbackTarget(avoiding: newValue).code, forKey: Keys.source)
+        get { languages(for: activeApp?.bundleID).target }
+        set { setLanguages(source: nil, target: newValue, for: activeRule?.bundleID) }
+    }
+
+    var pair: LanguagePair { pair(for: activeApp?.bundleID) }
+
+    func pair(for bundleID: String?) -> LanguagePair {
+        let (source, target) = languages(for: bundleID)
+        return LanguagePair(source: source, target: target, style: effectiveStyle(for: bundleID))
+    }
+
+    func languages(for bundleID: String?) -> (source: Language, target: Language) {
+        if let rule = rule(for: bundleID) {
+            return (Language(rule.source), Language(rule.target))
+        }
+        return (globalSource, globalTarget)
+    }
+
+    /// Swaps the languages, e.g. to reply in the other direction.
+    func swapLanguages() {
+        let (oldSource, oldTarget) = (source, target)
+        setLanguages(source: oldTarget, target: oldSource, for: activeRule?.bundleID)
+    }
+
+    /// Changes the languages of an app's rule, or the global ones when `bundleID` is nil.
+    /// Keeps them different unless the engine can rewrite within one language.
+    func setLanguages(source newSource: Language?, target newTarget: Language?, for bundleID: String?) {
+        let rule = self.rule(for: bundleID)
+        let current = languages(for: rule?.bundleID)
+        var source = newSource ?? current.source
+        var target = newTarget ?? current.target
+        if source == target, !engine.supportsStyles {
+            if newTarget == nil {
+                target = Self.fallbackTarget(avoiding: source)
+            } else {
+                source = Self.fallbackTarget(avoiding: target)
             }
+        }
+        guard source != current.source || target != current.target else { return }
+        if var rule {
+            rule.source = source.code
+            rule.target = target.code
+            replaceRule(rule)
+        } else {
+            defaults.set(source.code, forKey: Keys.source)
+            defaults.set(target.code, forKey: Keys.target)
             notify()
         }
     }
 
-    var pair: LanguagePair { LanguagePair(source: source, target: target, style: effectiveStyle) }
+    /// The languages used by apps without their own rule.
+    var globalLanguages: (source: Language, target: Language) { (globalSource, globalTarget) }
+
+    private var globalSource: Language { Language(defaults.string(forKey: Keys.source) ?? "en") }
+    private var globalTarget: Language { Language(defaults.string(forKey: Keys.target) ?? "es") }
+
+    private static func fallbackTarget(avoiding language: Language) -> Language {
+        language == .english ? Language("es") : .english
+    }
+
+    // MARK: - Per-app rules
+
+    struct ActiveApp: Equatable {
+        let bundleID: String
+        let name: String
+    }
+
+    /// The app you're typing in (never OneTongue itself or a system prompt).
+    private(set) var activeApp: ActiveApp?
+
+    func setActiveApp(bundleID: String) {
+        guard !bundleID.isEmpty, bundleID != Bundle.main.bundleIdentifier, bundleID != activeApp?.bundleID else { return }
+        activeApp = ActiveApp(bundleID: bundleID, name: Self.appName(for: bundleID))
+        notify()
+    }
+
+    var rules: [AppRule] {
+        get {
+            guard let data = defaults.data(forKey: Keys.rules),
+                  let rules = try? JSONDecoder().decode([AppRule].self, from: data)
+            else { return [] }
+            return rules
+        }
+        set {
+            guard newValue != rules, let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Keys.rules)
+            notify()
+        }
+    }
+
+    func rule(for bundleID: String?) -> AppRule? {
+        guard let bundleID else { return nil }
+        return rules.first { $0.bundleID == bundleID }
+    }
+
+    var activeRule: AppRule? { rule(for: activeApp?.bundleID) }
+
+    /// Gives an app its own settings, starting from the current global ones.
+    func addRule(bundleID: String, name: String? = nil) {
+        guard rule(for: bundleID) == nil else { return }
+        let rule = AppRule(
+            bundleID: bundleID,
+            appName: name ?? Self.appName(for: bundleID),
+            source: globalSource.code,
+            target: globalTarget.code,
+            styleID: globalStyleID,
+            neverTranslate: false
+        )
+        rules = (rules + [rule]).sorted { $0.appName.localizedCompare($1.appName) == .orderedAscending }
+    }
+
+    func replaceRule(_ rule: AppRule) {
+        rules = rules.map { $0.bundleID == rule.bundleID ? rule : $0 }
+    }
+
+    func removeRule(bundleID: String) {
+        rules = rules.filter { $0.bundleID != bundleID }
+    }
+
+    static func appName(for bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
 
     // MARK: - Style
 
-    /// The chosen style. "custom" uses `customStyle`.
-    var style: TranslationStyle {
-        get {
-            let id = defaults.string(forKey: Keys.style) ?? TranslationStyle.natural.id
-            if id == "custom" {
-                let text = customStyle.trimmingCharacters(in: .whitespacesAndNewlines)
-                return text.isEmpty ? .natural : .custom(text)
-            }
-            return TranslationStyle.presets.first { $0.id == id } ?? .natural
+    /// The chosen style for the active app (or the global one).
+    var style: TranslationStyle { style(for: activeApp?.bundleID) }
+
+    func style(for bundleID: String?) -> TranslationStyle {
+        let id = rule(for: bundleID)?.styleID ?? globalStyleID
+        if id == "custom" {
+            let text = customStyle.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? .natural : .custom(text)
         }
-        set { set(newValue.id, for: Keys.style, current: defaults.string(forKey: Keys.style) ?? "natural") }
+        return TranslationStyle.presets.first { $0.id == id } ?? .natural
     }
 
+    /// The chosen style's id ("custom" uses `customStyle`), per app like the languages.
     var styleID: String {
-        get { defaults.string(forKey: Keys.style) ?? TranslationStyle.natural.id }
-        set { set(newValue, for: Keys.style, current: styleID) }
+        get { activeRule?.styleID ?? globalStyleID }
+        set { setStyleID(newValue, for: activeRule?.bundleID) }
     }
+
+    /// Sets the style of an app's rule, or the global one when `bundleID` is nil.
+    func setStyleID(_ id: String, for bundleID: String?) {
+        if var rule = rule(for: bundleID) {
+            guard rule.styleID != id else { return }
+            rule.styleID = id
+            replaceRule(rule)
+        } else {
+            set(id, for: Keys.style, current: globalStyleID)
+        }
+    }
+
+    var globalStyleID: String { defaults.string(forKey: Keys.style) ?? TranslationStyle.natural.id }
 
     /// The person's own style description, e.g. "like a sports commentator".
     var customStyle: String {
@@ -111,48 +235,55 @@ final class AppState {
     /// with Apple (on-device), so it's now Spanish." Shown in Settings.
     private(set) var engineNote: String?
 
-    /// Makes the languages and style valid for the current engine. Returns what changed.
+    /// Makes the languages and styles (global and per app) valid for the current engine.
+    /// Returns what changed, for Settings.
     private func fitSettingsToEngine() -> String? {
         var notes: [String] = []
         let available = supportedLanguages
         let codes = Set(available.map(\.code))
 
-        if !codes.contains(source.code) {
-            let replacement = codes.contains("en") ? Language.english : (available.first ?? .english)
-            notes.append("\(displayName(for: source)) isn't available with \(engine.title), so you now type in \(displayName(for: replacement)).")
-            defaults.set(replacement.code, forKey: Keys.source)
+        func fit(source: inout String, target: inout String, styleID: inout String, label: String) {
+            if !codes.contains(source) {
+                let replacement = codes.contains("en") ? "en" : (available.first?.code ?? "en")
+                notes.append("\(label)\(displayName(for: Language(source))) isn't available with \(engine.title), so you now type in \(displayName(for: Language(replacement))).")
+                source = replacement
+            }
+            if !codes.contains(target) || (target == source && !engine.supportsStyles) {
+                let options = available.filter { $0.code != source }
+                let replacement = options.first { $0.code == "es" } ?? options.first { $0 == .english } ?? options.first ?? Language("es")
+                notes.append("\(label)\(displayName(for: Language(target))) isn't available with \(engine.title), so it's now \(displayName(for: replacement)).")
+                target = replacement.code
+            }
+            let style = TranslationStyle.presets.first { $0.id == styleID } ?? (styleID == "custom" ? .custom("custom") : .natural)
+            if !engine.canDo(style) {
+                notes.append("\(label)The \(style.name) style isn't available with \(engine.title), so it's now Natural.")
+                styleID = TranslationStyle.natural.id
+            }
         }
-        if !codes.contains(target.code) || (target == source && !engine.supportsStyles) {
-            let options = available.filter { $0 != source }
-            let replacement = options.first { $0.code == "es" } ?? options.first { $0 == .english } ?? options.first ?? Language("es")
-            notes.append("\(displayName(for: target)) isn't available with \(engine.title), so it's now \(displayName(for: replacement)).")
-            defaults.set(replacement.code, forKey: Keys.target)
+
+        var source = globalSource.code, target = globalTarget.code, styleID = globalStyleID
+        fit(source: &source, target: &target, styleID: &styleID, label: "")
+        defaults.set(source, forKey: Keys.source)
+        defaults.set(target, forKey: Keys.target)
+        defaults.set(styleID, forKey: Keys.style)
+
+        var fixed = rules
+        for index in fixed.indices {
+            fit(source: &fixed[index].source, target: &fixed[index].target,
+                styleID: &fixed[index].styleID, label: "\(fixed[index].appName): ")
         }
-        if !engine.canDo(style) {
-            notes.append("The \(style.name) style isn't available with \(engine.title), so it's now Natural.")
-            defaults.set(TranslationStyle.natural.id, forKey: Keys.style)
+        if fixed != rules, let data = try? JSONEncoder().encode(fixed) {
+            defaults.set(data, forKey: Keys.rules)
         }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     /// The style the current engine can actually do.
-    var effectiveStyle: TranslationStyle {
-        let style = self.style
-        if engine.supportsStyles { return style }
-        if engine.supportsFormality, style.formality != nil { return style }
-        return .natural
-    }
+    var effectiveStyle: TranslationStyle { effectiveStyle(for: activeApp?.bundleID) }
 
-    /// Swaps the languages, e.g. to reply in the other direction.
-    func swapLanguages() {
-        let (oldSource, oldTarget) = (source, target)
-        defaults.set(oldTarget.code, forKey: Keys.source)
-        defaults.set(oldSource.code, forKey: Keys.target)
-        notify()
-    }
-
-    private static func fallbackTarget(avoiding language: Language) -> Language {
-        language == .english ? Language("es") : .english
+    func effectiveStyle(for bundleID: String?) -> TranslationStyle {
+        let style = self.style(for: bundleID)
+        return engine.canDo(style) ? style : .natural
     }
 
     /// How long typing must pause before translating.
@@ -168,8 +299,12 @@ final class AppState {
     }
 
     var translatorConfiguration: LiveTranslator.Configuration {
+        translatorConfiguration(for: activeApp?.bundleID)
+    }
+
+    func translatorConfiguration(for bundleID: String?) -> LiveTranslator.Configuration {
         LiveTranslator.Configuration(
-            pair: pair,
+            pair: pair(for: bundleID),
             debounce: .milliseconds(pause.rawValue),
             translatesBySentence: translatesBySentence
         )
@@ -197,14 +332,20 @@ final class AppState {
 
     /// The layout OneTongue should type with: the chosen one, else the best match for the
     /// source language, else the default English-style layout.
-    var effectiveKeyboardLayoutID: String? {
+    func effectiveKeyboardLayoutID(for bundleID: String?) -> String? {
         if !keyboardLayoutID.isEmpty { return keyboardLayoutID }
+        let source = languages(for: bundleID).source
         if source != .english, let match = KeyboardLayouts.best(for: source) { return match.id }
         return KeyboardLayouts.defaultASCII()
     }
 
     /// "EN → ES"
-    var pairLabel: String { "\(source.code.uppercased()) → \(target.code.uppercased())" }
+    var pairLabel: String { pairLabel(for: activeApp?.bundleID) }
+
+    func pairLabel(for bundleID: String?) -> String {
+        let (source, target) = languages(for: bundleID)
+        return "\(source.code.uppercased()) → \(target.code.uppercased())"
+    }
 
     /// Languages the current engine handles, sorted by name.
     var supportedLanguages: [Language] {
@@ -216,7 +357,9 @@ final class AppState {
 
     /// Languages to translate into. AI engines can also "translate" into the same
     /// language, to rewrite it in a style (e.g. English → pirate English).
-    var targetLanguages: [Language] {
+    var targetLanguages: [Language] { targetLanguages(from: source) }
+
+    func targetLanguages(from source: Language) -> [Language] {
         engine.supportsStyles ? supportedLanguages : supportedLanguages.filter { $0 != source }
     }
 
@@ -334,6 +477,14 @@ final class AppState {
         }
     }
 
+    // MARK: - Setup
+
+    /// Set once the welcome window has been finished.
+    var isSetupComplete: Bool {
+        get { defaults.bool(forKey: Keys.setupDone) }
+        set { set(newValue, for: Keys.setupDone, current: isSetupComplete) }
+    }
+
     // MARK: - Menu bar
 
     var showsMenuBarItem: Bool {
@@ -370,10 +521,25 @@ final class AppState {
         static let layout = "keyboardLayout"
         static let style = "style"
         static let customStyle = "customStyle"
+        static let rules = "appRules"
+        static let setupDone = "setupCompleted"
         static let engine = "engine"
         static let serverURL = "customServerURL"
         static let menuBar = "showsMenuBarItem"
         static let developerProvider = "provider"
         static func model(_ engine: Engine) -> String { "model.\(engine.rawValue)" }
     }
+}
+
+/// Settings for one app, e.g. "type English, translate into Armenian" in WhatsApp.
+struct AppRule: Codable, Equatable, Identifiable {
+    var bundleID: String
+    var appName: String
+    var source: String
+    var target: String
+    var styleID: String
+    /// Never translate in this app (e.g. Terminal or a code editor).
+    var neverTranslate: Bool
+
+    var id: String { bundleID }
 }

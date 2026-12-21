@@ -114,6 +114,15 @@ final class DeepLProviderTests: XCTestCase {
         XCTAssertEqual(DeepLProvider(apiKey: "abc").endpoint.host, "api.deepl.com")
     }
 
+    func testReadsUsage() async throws {
+        let client = FakeHTTPClient(body: #"{"character_count":125000,"character_limit":500000}"#)
+        let usage = try await DeepLProvider(apiKey: "key:fx", client: client).usage()
+        XCTAssertEqual(usage, DeepLProvider.Usage(characterCount: 125_000, characterLimit: 500_000))
+        XCTAssertEqual(usage.fraction, 0.25)
+        XCTAssertEqual(client.lastRequest?.url?.absoluteString, "https://api-free.deepl.com/v2/usage")
+        XCTAssertEqual(client.lastRequest?.value(forHTTPHeaderField: "Authorization"), "DeepL-Auth-Key key:fx")
+    }
+
     func testLanguageCodes() {
         XCTAssertEqual(DeepLProvider.targetCode(for: Language("pt")), "PT-BR")
         XCTAssertEqual(DeepLProvider.targetCode(for: Language("zh-Hans")), "ZH-HANS")

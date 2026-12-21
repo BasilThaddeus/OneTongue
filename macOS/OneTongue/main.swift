@@ -1,21 +1,37 @@
 import Cocoa
 import InputMethodKit
 
-// Entry point of the input method process. macOS launches it the first time
-// someone switches to the OneTongue input source, and talks to it over the
-// connection named in Info.plist.
+// OneTongue runs in one of two ways:
+//
+// • As the installed input method, from ~/Library/Input Methods. macOS launches it when
+//   someone switches to OneTongue, and talks to it over the connection named in Info.plist.
+//   The first time, it also shows the welcome window.
+// • Opened from anywhere else (a disk image, Applications, a build folder). Then it only
+//   shows the installer, which copies it into Input Methods and opens that copy.
 
-let connectionName = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String
-    ?? "OneTongue_1_Connection"
+let isInstalledCopy = Installer.isRunningInstalledCopy
+var server: IMKServer?
 
-guard let server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main.bundleIdentifier) else {
-    NSLog("OneTongue: could not start the input method server (%@)", connectionName)
-    exit(1)
+if isInstalledCopy {
+    let connectionName = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String
+        ?? "OneTongue_1_Connection"
+    server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main.bundleIdentifier)
+    if server == nil {
+        NSLog("OneTongue: could not start the input method server (%@)", connectionName)
+        exit(1)
+    }
 }
 
 MainActor.assumeIsolated {
-    AppState.shared.start()
-    StatusItemController.shared.start()
+    if isInstalledCopy {
+        AppState.shared.start()
+        StatusItemController.shared.start()
+        if !AppState.shared.isSetupComplete {
+            WelcomeWindowController.shared.show()
+        }
+    } else {
+        WelcomeWindowController.shared.show()
+    }
 }
 
 withExtendedLifetime(server) {

@@ -35,10 +35,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             item.menu = menu
             statusItem = item
         }
-        statusItem?.button?.appearsDisabled = !state.isTranslationEnabled
-        statusItem?.button?.toolTip = state.isTranslationEnabled
-            ? "OneTongue: translating \(state.pairLabel) (⌃⌥T to turn off)"
-            : "OneTongue: translation off (⌃⌥T to turn on)"
+        let translating = state.isTranslating(in: state.activeApp?.bundleID)
+        let shortcut = Shortcut.current(.toggleTranslation).displayString
+        statusItem?.button?.appearsDisabled = !translating
+        statusItem?.button?.toolTip = translating
+            ? "OneTongue: translating \(state.pairLabel) (\(shortcut) to turn off)"
+            : "OneTongue: translation off (\(shortcut) to turn on)"
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

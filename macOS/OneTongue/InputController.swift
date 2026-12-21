@@ -64,6 +64,10 @@ final class OneTongueInputController: IMKInputController {
     /// window…). OneTongue then passes every key straight through and never calls back
     /// into the field, so it can never hold such a prompt up.
     private var isSystemPrompt = false
+    /// The app this text field belongs to, for per-app rules.
+    private var clientBundleID: String?
+    /// True between activateServer and deactivateServer: this field has focus.
+    private var isActive = false
     private static let systemPromptApps: Set<String> = [
         "com.apple.SecurityAgent",
         "com.apple.loginwindow",
@@ -82,7 +86,7 @@ final class OneTongueInputController: IMKInputController {
             let state = AppState.shared
             let translator = LiveTranslator(
                 provider: state.provider,
-                configuration: state.translatorConfiguration,
+                configuration: state.translatorConfiguration(for: nil),
                 cache: state.cache
             )
             let (stream, continuation) = AsyncStream.makeStream(of: Command.self)
@@ -145,11 +149,17 @@ final class OneTongueInputController: IMKInputController {
         super.activateServer(sender)
         let bundleID = (sender as? IMKTextInput)?.bundleIdentifier() ?? ""
         isSystemPrompt = Self.systemPromptApps.contains(bundleID)
+        clientBundleID = bundleID
         if shouldStayOut { return }
-        MainActor.assumeIsolated { settingsChanged() }
+        isActive = true
+        MainActor.assumeIsolated {
+            AppState.shared.setActiveApp(bundleID: bundleID)
+            settingsChanged()
+        }
     }
 
     override func deactivateServer(_ sender: Any!) {
+        isActive = false
         MainActor.assumeIsolated {
             if !buffer.isEmpty { insert(freshTranslation ?? buffer, alternative: buffer) }
             PreviewPanel.shared.hide()
@@ -181,21 +191,21 @@ final class OneTongueInputController: IMKInputController {
             return true
         }
 
-        if Shortcut.toggleTranslation.matches(event) {
+        if Shortcut.current(.toggleTranslation).matches(event) {
             toggleTranslation()
             return true
         }
-        if Shortcut.swapLanguages.matches(event) {
+        if Shortcut.current(.swapLanguages).matches(event) {
             swapLanguages()
             return true
         }
-        if Shortcut.switchLastInsert.matches(event) {
+        if Shortcut.current(.switchLastInsert).matches(event) {
             switchLastInsert()
             return true
         }
         // Any other key means the person moved on; the last insert can't be switched safely.
         lastInsert = nil
-        guard AppState.shared.isTranslationEnabled else { return false }
+        guard AppState.shared.isTranslating(in: clientBundleID) else { return false }
 
         let modifiers = event.modifierFlags.intersection([.command, .control])
         if !modifiers.isEmpty {
@@ -296,7 +306,7 @@ final class OneTongueInputController: IMKInputController {
 
     @MainActor
     private func statusLine() -> String {
-        let pair = AppState.shared.pairLabel
+        let pair = AppState.shared.pairLabel(for: clientBundleID)
         switch status {
         case .idle, .translated: return "\(pair): Return to insert, Esc to keep original"
         case .translating: return "\(pair): translating…"
@@ -366,9 +376,14 @@ final class OneTongueInputController: IMKInputController {
     @MainActor
     private func toggleTranslation() {
         let state = AppState.shared
+        if state.isTranslationEnabled, state.rule(for: clientBundleID)?.neverTranslate == true {
+            let app = state.rule(for: clientBundleID)?.appName ?? "this app"
+            PreviewPanel.shared.flash("Translation is turned off for \(app) in OneTongue Settings", near: caretRect())
+            return
+        }
         state.isTranslationEnabled.toggle()
         let message = state.isTranslationEnabled
-            ? "Translation on: \(state.pairLabel)"
+            ? "Translation on: \(state.pairLabel(for: clientBundleID))"
             : "Translation off, typing normally"
         PreviewPanel.shared.flash(message, near: caretRect())
     }
@@ -377,7 +392,7 @@ final class OneTongueInputController: IMKInputController {
     private func swapLanguages() {
         let state = AppState.shared
         state.swapLanguages()
-        PreviewPanel.shared.flash("Now translating \(state.pairLabel)", near: caretRect())
+        PreviewPanel.shared.flash("Now translating \(state.pairLabel(for: clientBundleID))", near: caretRect())
     }
 
     /// Replaces the text just inserted with its other version (translation ⇄ original).
@@ -410,12 +425,13 @@ final class OneTongueInputController: IMKInputController {
     @MainActor
     private func settingsChanged() {
         let state = AppState.shared
+        guard isActive, !shouldStayOut else { return }
         applyKeyboardLayout()
-        if !state.isTranslationEnabled {
+        if !state.isTranslating(in: clientBundleID) {
             if !buffer.isEmpty { commitTranslation() }
             return
         }
-        let configuration = state.translatorConfiguration
+        let configuration = state.translatorConfiguration(for: clientBundleID)
         guard state.providerRevision != configuredRevision || configuration != configuredConfiguration else { return }
         configuredRevision = state.providerRevision
         configuredConfiguration = configuration
@@ -431,7 +447,7 @@ final class OneTongueInputController: IMKInputController {
     /// Types through a keyboard layout for the source language (e.g. Armenian).
     @MainActor
     private func applyKeyboardLayout() {
-        guard !shouldStayOut, let layout = AppState.shared.effectiveKeyboardLayoutID,
+        guard isActive, !shouldStayOut, let layout = AppState.shared.effectiveKeyboardLayoutID(for: clientBundleID),
               layout != appliedKeyboardLayout,
               let client = client()
         else { return }

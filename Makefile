@@ -1,4 +1,4 @@
-.PHONY: project build test install clean
+.PHONY: project build test install dmg clean
 
 # Generate macOS/OneTongue.xcodeproj (needs: brew install xcodegen)
 project:
@@ -16,6 +16,10 @@ test:
 # Build a Release copy and install it into ~/Library/Input Methods
 install:
 	./scripts/install.sh
+
+# Unsigned disk image for local testing only (build/OneTongue.dmg). Not for publishing.
+dmg:
+	./scripts/make-dmg.sh
 
 clean:
 	rm -rf build macOS/OneTongue.xcodeproj Packages/TranslationCore/.build

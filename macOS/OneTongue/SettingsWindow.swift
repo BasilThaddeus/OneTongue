@@ -1,6 +1,7 @@
 import Cocoa
 import SwiftUI
 import TranslationCore
+import UniformTypeIdentifiers
 
 /// Opens the settings window. OneTongue has no Dock icon, so it brings itself forward first.
 @MainActor
@@ -13,7 +14,7 @@ final class SettingsWindowController {
             let hosting = NSHostingController(rootView: SettingsView(model: SettingsModel()))
             let window = NSWindow(contentViewController: hosting)
             window.title = "OneTongue Settings"
-            window.styleMask = [.titled, .closable]
+            window.styleMask = [.titled, .closable, .resizable]
             window.isReleasedWhenClosed = false
             window.center()
             self.window = window
@@ -24,22 +25,30 @@ final class SettingsWindowController {
 }
 
 /// Mirrors AppState for SwiftUI. Edits write straight through; outside changes reload it.
+/// The Languages and Style sections edit the settings used by all apps; per-app rules
+/// are edited in the Apps section.
 @MainActor
 final class SettingsModel: ObservableObject {
-    @Published var isEnabled = true {
-        didSet { AppState.shared.isTranslationEnabled = isEnabled }
+    // Global languages and style
+    @Published var sourceCode = "en" {
+        didSet { AppState.shared.setLanguages(source: Language(sourceCode), target: nil, for: nil) }
     }
     @Published var targetCode = "es" {
-        didSet { AppState.shared.target = Language(targetCode) }
-    }
-    @Published var sourceCode = "en" {
-        didSet { AppState.shared.source = Language(sourceCode) }
+        didSet { AppState.shared.setLanguages(source: nil, target: Language(targetCode), for: nil) }
     }
     @Published var styleID = "natural" {
-        didSet { AppState.shared.styleID = styleID }
+        didSet { AppState.shared.setStyleID(styleID, for: nil) }
     }
     @Published var customStyle = "" {
         didSet { AppState.shared.customStyle = customStyle }
+    }
+    @Published var keyboardLayoutID = "" {
+        didSet { AppState.shared.keyboardLayoutID = keyboardLayoutID }
+    }
+
+    // Typing
+    @Published var isEnabled = true {
+        didSet { AppState.shared.isTranslationEnabled = isEnabled }
     }
     @Published var pause: AppState.Pause = .short {
         didSet { AppState.shared.pause = pause }
@@ -47,17 +56,16 @@ final class SettingsModel: ObservableObject {
     @Published var translatesBySentence = true {
         didSet { AppState.shared.translatesBySentence = translatesBySentence }
     }
-    @Published var keyboardLayoutID = "" {
-        didSet { AppState.shared.keyboardLayoutID = keyboardLayoutID }
-    }
-    @Published private(set) var sourceLanguages: [Language] = []
-    @Published private(set) var keyboardLayouts: [KeyboardLayout] = []
+
+    // Engine
     @Published var engine: Engine = .apple {
         didSet {
             guard engine != oldValue else { return }
             AppState.shared.engine = engine
             keyDraft = ""
             testResult = nil
+            usage = nil
+            usageMessage = nil
             reload()
         }
     }
@@ -67,16 +75,25 @@ final class SettingsModel: ObservableObject {
     @Published var serverURL = "" {
         didSet { AppState.shared.serverURL = serverURL }
     }
-    @Published var showsMenuBarItem = true {
-        didSet { AppState.shared.showsMenuBarItem = showsMenuBarItem }
-    }
-
     @Published var keyDraft = ""
     @Published private(set) var hasSavedKey = false
     @Published private(set) var isKeyLoaded = true
-    @Published private(set) var languages: [Language] = []
     @Published private(set) var isTesting = false
     @Published private(set) var testResult: TestResult?
+    @Published private(set) var usage: DeepLProvider.Usage?
+    @Published private(set) var usageMessage: String?
+    private var isLoadingUsage = false
+
+    // Lists
+    @Published private(set) var sourceLanguages: [Language] = []
+    @Published private(set) var targetLanguages: [Language] = []
+    @Published private(set) var keyboardLayouts: [KeyboardLayout] = []
+    @Published private(set) var rules: [AppRule] = []
+    @Published private(set) var activeApp: AppState.ActiveApp?
+
+    @Published var showsMenuBarItem = true {
+        didSet { AppState.shared.showsMenuBarItem = showsMenuBarItem }
+    }
 
     enum TestResult {
         case success(String)
@@ -101,30 +118,38 @@ final class SettingsModel: ObservableObject {
     /// Copies AppState into the published values, only where they differ (avoids loops).
     private func reload() {
         let state = AppState.shared
-        if isEnabled != state.isTranslationEnabled { isEnabled = state.isTranslationEnabled }
-        if targetCode != state.target.code { targetCode = state.target.code }
-        if sourceCode != state.source.code { sourceCode = state.source.code }
-        if styleID != state.styleID { styleID = state.styleID }
+        let global = state.globalLanguages
+        if sourceCode != global.source.code { sourceCode = global.source.code }
+        if targetCode != global.target.code { targetCode = global.target.code }
+        if styleID != state.globalStyleID { styleID = state.globalStyleID }
         if customStyle != state.customStyle { customStyle = state.customStyle }
+        if keyboardLayoutID != state.keyboardLayoutID { keyboardLayoutID = state.keyboardLayoutID }
+        if isEnabled != state.isTranslationEnabled { isEnabled = state.isTranslationEnabled }
         if pause != state.pause { pause = state.pause }
         if translatesBySentence != state.translatesBySentence { translatesBySentence = state.translatesBySentence }
-        if keyboardLayoutID != state.keyboardLayoutID { keyboardLayoutID = state.keyboardLayoutID }
-        sourceLanguages = state.supportedLanguages
-        if !sourceLanguages.contains(where: { $0.code == sourceCode }) {
-            sourceLanguages.insert(Language(sourceCode), at: 0)
-        }
-        keyboardLayouts = KeyboardLayouts.enabled()
         if engine != state.engine { engine = state.engine }
         let model = state.model(for: state.engine)
         if modelName != model { modelName = model }
         if serverURL != state.serverURL { serverURL = state.serverURL }
         if showsMenuBarItem != state.showsMenuBarItem { showsMenuBarItem = state.showsMenuBarItem }
+
         hasSavedKey = state.hasAPIKey(for: state.engine)
         isKeyLoaded = !state.engine.usesAPIKey || state.isKeyLoaded(for: state.engine)
-        languages = state.targetLanguages
-        if !languages.contains(where: { $0.code == targetCode }) {
-            languages.insert(Language(targetCode), at: 0)
+
+        sourceLanguages = Self.including(sourceCode, in: state.supportedLanguages)
+        targetLanguages = Self.including(targetCode, in: state.targetLanguages(from: global.source))
+        keyboardLayouts = KeyboardLayouts.enabled()
+        rules = state.rules
+        activeApp = state.activeApp
+
+        if engine == .deepl, hasSavedKey, usage == nil, usageMessage == nil {
+            refreshUsage()
         }
+    }
+
+    /// Keeps the current choice in a picker's list even if the engine doesn't offer it.
+    private static func including(_ code: String, in languages: [Language]) -> [Language] {
+        languages.contains { $0.code == code } ? languages : [Language(code)] + languages
     }
 
     func name(for language: Language) -> String {
@@ -132,7 +157,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func swapLanguages() {
-        AppState.shared.swapLanguages()
+        AppState.shared.setLanguages(source: Language(targetCode), target: Language(sourceCode), for: nil)
     }
 
     /// Styles the current engine can do.
@@ -144,27 +169,37 @@ final class SettingsModel: ObservableObject {
     var engineNote: String? { AppState.shared.engineNote }
 
     var automaticLayoutName: String {
-        let state = AppState.shared
-        if state.source != .english, let match = KeyboardLayouts.best(for: state.source) {
+        let source = Language(sourceCode)
+        if source != .english, let match = KeyboardLayouts.best(for: source) {
             return "Automatic (\(match.name))"
         }
         return "Automatic"
     }
 
+    // MARK: Engine
+
     func saveKey() {
         AppState.shared.setAPIKey(keyDraft, for: engine)
         keyDraft = ""
         testResult = nil
+        usage = nil
+        usageMessage = nil
     }
 
     func removeKey() {
         AppState.shared.setAPIKey(nil, for: engine)
         testResult = nil
+        usage = nil
+        usageMessage = nil
     }
 
     func test() {
-        let provider = AppState.shared.makeProvider(for: engine)
-        let pair = AppState.shared.pair
+        let state = AppState.shared
+        let provider = state.makeProvider(for: engine)
+        // The sample is English, so translate from English into the chosen language.
+        let global = state.globalLanguages
+        let target = global.target == .english ? global.source : global.target
+        let pair = LanguagePair(source: .english, target: target, style: state.effectiveStyle(for: nil))
         isTesting = true
         testResult = nil
         Task {
@@ -175,55 +210,98 @@ final class SettingsModel: ObservableObject {
             } catch let error as TranslationError {
                 switch error {
                 case .notReady(let message), .providerFailure(let message): result = .failure(message)
-                case .unsupportedPair(let pair): result = .failure("This engine can't translate \(pair).")
+                case .unsupportedPair: result = .failure("This engine can't translate into \(name(for: target)).")
                 }
             } catch {
                 result = .failure(error.localizedDescription)
             }
             isTesting = false
             testResult = result
+            if engine == .deepl { refreshUsage() }
         }
     }
+
+    func refreshUsage() {
+        guard engine == .deepl, !isLoadingUsage,
+              let provider = AppState.shared.makeProvider(for: .deepl) as? DeepLProvider
+        else { return }
+        isLoadingUsage = true
+        Task {
+            do {
+                usage = try await provider.usage()
+                usageMessage = nil
+            } catch let error as TranslationError {
+                if case .providerFailure(let message) = error { usageMessage = message }
+                else if case .notReady(let message) = error { usageMessage = message }
+            } catch {
+                usageMessage = error.localizedDescription
+            }
+            isLoadingUsage = false
+        }
+    }
+
+    // MARK: Apps
+
+    func addActiveApp() {
+        guard let app = activeApp else { return }
+        AppState.shared.addRule(bundleID: app.bundleID, name: app.name)
+    }
+
+    func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose an App"
+        panel.prompt = "Add"
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let bundleID = Bundle(url: url)?.bundleIdentifier
+        else { return }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        AppState.shared.addRule(bundleID: bundleID, name: name)
+    }
+
+    func removeRule(_ rule: AppRule) {
+        AppState.shared.removeRule(bundleID: rule.bundleID)
+    }
+
+    /// A binding to one field of a rule, writing through AppState.
+    func binding<Value>(_ rule: AppRule, _ keyPath: KeyPath<AppRule, Value>, set: @escaping (AppRule, Value) -> Void) -> Binding<Value> {
+        Binding(
+            get: { [weak self] in (self?.rules.first { $0.id == rule.id } ?? rule)[keyPath: keyPath] },
+            set: { set(rule, $0) }
+        )
+    }
+
+    func targetLanguages(for rule: AppRule) -> [Language] {
+        Self.including(rule.target, in: AppState.shared.targetLanguages(from: Language(rule.source)))
+    }
 }
+
+// MARK: - Views
 
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
         Form {
-            Section("Languages") {
-                Picker("Type in", selection: $model.sourceCode) {
-                    ForEach(model.sourceLanguages, id: \.code) { language in
-                        Text(model.name(for: language)).tag(language.code)
-                    }
-                }
-                Picker("Translate into", selection: $model.targetCode) {
-                    ForEach(model.languages, id: \.code) { language in
-                        Text(model.name(for: language)).tag(language.code)
-                    }
-                }
-                HStack {
-                    Button("Swap Languages") { model.swapLanguages() }
-                    Spacer()
-                    Text("⌃⌥S").foregroundStyle(.secondary)
-                }
+            Section {
+                LanguagePickers(model: model)
                 Picker("Keyboard layout", selection: $model.keyboardLayoutID) {
                     Text(model.automaticLayoutName).tag("")
                     ForEach(model.keyboardLayouts) { layout in
                         Text(layout.name).tag(layout.id)
                     }
                 }
+            } header: {
+                Text("Languages")
+            } footer: {
+                Text("Used in every app, except apps with their own settings below.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section {
-                Picker("Style", selection: $model.styleID) {
-                    ForEach(model.availableStyles) { style in
-                        Text(style.name).tag(style.id)
-                    }
-                    if model.allowsCustomStyle {
-                        Text("Custom…").tag("custom")
-                    }
-                }
+                StylePicker(model: model, selection: $model.styleID)
                 if model.styleID == "custom" {
                     TextField("Describe the style", text: $model.customStyle, prompt: Text("e.g. like an excited sports commentator"))
                 }
@@ -236,10 +314,10 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
+            appsSection
+
             Section("Typing") {
                 Toggle("Translate as I type", isOn: $model.isEnabled)
-                LabeledContent("Turn on or off", value: "⌃⌥T")
-                LabeledContent("Switch last insert between translation and original", value: "⌃⌥Z")
                 Picker("Translate after a pause of", selection: $model.pause) {
                     ForEach(AppState.Pause.allCases) { pause in
                         Text(pause.title).tag(pause)
@@ -249,36 +327,18 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Engine", selection: $model.engine) {
-                    ForEach(Engine.allCases) { engine in
-                        Text(engine.title).tag(engine)
-                    }
+                ForEach(Shortcut.Action.allCases) { action in
+                    ShortcutRecorder(action: action)
                 }
-                Text(model.engine.summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let note = model.engineNote {
-                    Label(note, systemImage: "info.circle")
-                        .font(.callout)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            } header: {
+                Text("Shortcuts")
+            } footer: {
+                Text("Click a shortcut, then press the new keys. Shortcuts need ⌃ or ⌥. Esc cancels.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
 
-                if model.engine.usesServerURL {
-                    TextField("Server URL", text: $model.serverURL, prompt: Text("http://localhost:11434/v1"))
-                }
-                if model.engine.usesAPIKey {
-                    apiKeyRow
-                }
-                if model.engine.usesModel {
-                    TextField(
-                        "Model",
-                        text: $model.modelName,
-                        prompt: Text(model.engine.defaultModel.isEmpty ? "e.g. llama3.2" : model.engine.defaultModel)
-                    )
-                }
-                testRow
+            Section {
+                EngineFields(model: model)
             } header: {
                 Text("Engine")
             } footer: {
@@ -294,7 +354,155 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 700)
+        .frame(minWidth: 520, idealWidth: 540, minHeight: 500, idealHeight: 720)
+    }
+
+    private var appsSection: some View {
+        Section {
+            ForEach(model.rules) { rule in
+                AppRuleRow(model: model, rule: rule)
+            }
+            HStack {
+                if let app = model.activeApp, !model.rules.contains(where: { $0.bundleID == app.bundleID }) {
+                    Button("Add \(app.name)") { model.addActiveApp() }
+                }
+                Button("Choose App…") { model.chooseApp() }
+                Spacer()
+            }
+        } header: {
+            Text("Apps")
+        } footer: {
+            Text("Give an app its own languages and style, or turn translation off there. You can also do this from the menu bar icon while using the app.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// "Type in" / "Translate into" pickers and the swap button, for the global settings.
+struct LanguagePickers: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Picker("Type in", selection: $model.sourceCode) {
+            ForEach(model.sourceLanguages, id: \.code) { language in
+                Text(model.name(for: language)).tag(language.code)
+            }
+        }
+        Picker("Translate into", selection: $model.targetCode) {
+            ForEach(model.targetLanguages, id: \.code) { language in
+                Text(model.name(for: language)).tag(language.code)
+            }
+        }
+        LabeledContent("") {
+            Button {
+                model.swapLanguages()
+            } label: {
+                Label("Swap Languages", systemImage: "arrow.left.arrow.right")
+            }
+        }
+    }
+}
+
+/// Styles the current engine can do, plus Custom for AI engines.
+struct StylePicker: View {
+    @ObservedObject var model: SettingsModel
+    @Binding var selection: String
+    var label = "Style"
+
+    var body: some View {
+        Picker(label, selection: $selection) {
+            ForEach(model.availableStyles) { style in
+                Text(style.name).tag(style.id)
+            }
+            if model.allowsCustomStyle {
+                Text("Custom…").tag("custom")
+            }
+        }
+    }
+}
+
+/// One app's own settings.
+struct AppRuleRow: View {
+    @ObservedObject var model: SettingsModel
+    let rule: AppRule
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(rule.appName).font(.headline)
+                Spacer()
+                Button("Remove", role: .destructive) { model.removeRule(rule) }
+                    .controlSize(.small)
+            }
+            Toggle("Never translate in \(rule.appName)", isOn: model.binding(rule, \.neverTranslate) { rule, value in
+                var updated = rule
+                updated.neverTranslate = value
+                AppState.shared.replaceRule(updated)
+            })
+            if !rule.neverTranslate {
+                HStack {
+                    Picker("Type in", selection: model.binding(rule, \.source) { rule, code in
+                        AppState.shared.setLanguages(source: Language(code), target: nil, for: rule.bundleID)
+                    }) {
+                        ForEach(model.sourceLanguages, id: \.code) { language in
+                            Text(model.name(for: language)).tag(language.code)
+                        }
+                    }
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    Picker("Into", selection: model.binding(rule, \.target) { rule, code in
+                        AppState.shared.setLanguages(source: nil, target: Language(code), for: rule.bundleID)
+                    }) {
+                        ForEach(model.targetLanguages(for: rule), id: \.code) { language in
+                            Text(model.name(for: language)).tag(language.code)
+                        }
+                    }
+                }
+                StylePicker(model: model, selection: model.binding(rule, \.styleID) { rule, id in
+                    AppState.shared.setStyleID(id, for: rule.bundleID)
+                })
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Engine choice, API key, model, server, Test and (for DeepL) usage. Also used by the welcome window.
+struct EngineFields: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Picker("Engine", selection: $model.engine) {
+            ForEach(Engine.allCases) { engine in
+                Text(engine.title).tag(engine)
+            }
+        }
+        Text(model.engine.summary)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if let note = model.engineNote {
+            Label(note, systemImage: "info.circle")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if model.engine.usesServerURL {
+            TextField("Server URL", text: $model.serverURL, prompt: Text("http://localhost:11434/v1"))
+        }
+        if model.engine.usesAPIKey {
+            apiKeyRow
+        }
+        if model.engine.usesModel {
+            TextField(
+                "Model",
+                text: $model.modelName,
+                prompt: Text(model.engine.defaultModel.isEmpty ? "e.g. llama3.2" : model.engine.defaultModel)
+            )
+        }
+        if model.engine == .deepl, model.hasSavedKey {
+            usageRow
+        }
+        testRow
     }
 
     @ViewBuilder
@@ -327,6 +535,38 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var usageRow: some View {
+        if let usage = model.usage {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Used this month")
+                    Spacer()
+                    Text("\(usage.characterCount.formatted()) of \(usage.characterLimit.formatted()) characters")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Button {
+                        model.refreshUsage()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Refresh")
+                }
+                ProgressView(value: usage.fraction)
+                    .tint(usage.fraction > 0.9 ? .red : usage.fraction > 0.75 ? .orange : .accentColor)
+            }
+        } else if let message = model.usageMessage {
+            LabeledContent("Used this month") {
+                Text(message).foregroundStyle(.secondary)
+            }
+        } else {
+            LabeledContent("Used this month") {
+                ProgressView().controlSize(.small)
+            }
+        }
+    }
+
     private var testRow: some View {
         HStack(alignment: .firstTextBaseline) {
             Button("Test") { model.test() }
@@ -342,6 +582,90 @@ struct SettingsView: View {
             case nil:
                 EmptyView()
             }
+        }
+    }
+}
+
+/// Click, then press keys, to change a shortcut.
+struct ShortcutRecorder: View {
+    let action: Shortcut.Action
+    @StateObject private var recorder = Recorder()
+
+    var body: some View {
+        LabeledContent(action.title) {
+            HStack(spacing: 8) {
+                if let message = recorder.message {
+                    Text(message).font(.callout).foregroundStyle(.orange)
+                }
+                Button(recorder.isRecording ? "Press keys…" : recorder.display) {
+                    recorder.isRecording ? recorder.stop() : recorder.start(action)
+                }
+                .monospaced()
+                .frame(minWidth: 80)
+                if recorder.isCustom {
+                    Button {
+                        Shortcut.set(nil, for: action)
+                        recorder.refresh(action)
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Restore \(action.defaultShortcut.displayString)")
+                }
+            }
+        }
+        .onAppear { recorder.refresh(action) }
+        .onDisappear { recorder.stop() }
+    }
+
+    @MainActor
+    final class Recorder: ObservableObject {
+        @Published var isRecording = false
+        @Published var display = ""
+        @Published var isCustom = false
+        @Published var message: String?
+        private var monitor: Any?
+
+        func refresh(_ action: Shortcut.Action) {
+            let current = Shortcut.current(action)
+            display = current.displayString
+            isCustom = current != action.defaultShortcut
+        }
+
+        func start(_ action: Shortcut.Action) {
+            message = nil
+            isRecording = true
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated { self?.record(event, for: action) }
+                return nil  // swallow the key press
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            isRecording = false
+        }
+
+        private func record(_ event: NSEvent, for action: Shortcut.Action) {
+            if event.keyCode == KeyCode.escape {
+                stop()
+                return
+            }
+            guard let shortcut = Shortcut.from(event) else {
+                message = "Use ⌃ or ⌥ with a key"
+                NSSound.beep()
+                return
+            }
+            if let other = Shortcut.action(using: shortcut), other != action {
+                message = "Already used to \(other.title.lowercased())"
+                NSSound.beep()
+                return
+            }
+            Shortcut.set(shortcut, for: action)
+            message = nil
+            stop()
+            refresh(action)
         }
     }
 }
