@@ -56,6 +56,7 @@ enum Installer {
             throw InstallError.copyFailed(error.localizedDescription)
         }
         enableInputSource()
+        refreshServices()
     }
 
     /// Registers OneTongue with macOS and adds it to the input sources.
@@ -86,6 +87,14 @@ enum Installer {
     static func select() {
         if !isEnabled { enableInputSource() }
         if let source = inputSource() { TISSelectInputSource(source) }
+    }
+
+    /// Tells macOS to pick up "Services → Translate with OneTongue".
+    static func refreshServices() {
+        let pbs = Process()
+        pbs.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/pbs")
+        pbs.arguments = ["-update"]
+        try? pbs.run()
     }
 
     /// Opens the installed copy (which shows the welcome window) and quits this one.

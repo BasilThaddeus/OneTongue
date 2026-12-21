@@ -51,6 +51,14 @@ targets:
         tsInputMethodCharacterRepertoireKey: [Latn]
         tsInputMethodIconFileKey: icon.tiff
         TISIconIsTemplate: true
+        # Services → Translate with OneTongue, for selected text in any app.
+        NSServices:
+          - NSMenuItem:
+              default: Translate with OneTongue
+            NSMessage: translateSelection
+            NSPortName: OneTongue
+            NSSendTypes: [public.utf8-plain-text, NSStringPboardType]
+            NSRequiredContext: {}
         NSHumanReadableCopyright: "Copyright © 2026 OneTongue contributors. GPL-3.0."
     settings:
       base:

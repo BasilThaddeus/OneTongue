@@ -11,6 +11,7 @@ enum KeyCode {
     static let t: UInt16 = 17
     static let s: UInt16 = 1
     static let z: UInt16 = 6
+    static let r: UInt16 = 15
 }
 
 /// A key plus modifiers, e.g. ⌃⌥T. People can change OneTongue's shortcuts in Settings.
@@ -24,6 +25,7 @@ struct Shortcut: Codable, Equatable {
         case toggleTranslation
         case swapLanguages
         case switchLastInsert
+        case translateSelection
 
         var id: String { rawValue }
 
@@ -32,6 +34,7 @@ struct Shortcut: Codable, Equatable {
             case .toggleTranslation: return "Turn translation on or off"
             case .swapLanguages: return "Swap languages"
             case .switchLastInsert: return "Switch last insert (translation ⇄ original)"
+            case .translateSelection: return "Translate selected text"
             }
         }
 
@@ -40,6 +43,7 @@ struct Shortcut: Codable, Equatable {
             case .toggleTranslation: return Shortcut(keyCode: KeyCode.t, modifiers: [.control, .option], key: "T")
             case .swapLanguages: return Shortcut(keyCode: KeyCode.s, modifiers: [.control, .option], key: "S")
             case .switchLastInsert: return Shortcut(keyCode: KeyCode.z, modifiers: [.control, .option], key: "Z")
+            case .translateSelection: return Shortcut(keyCode: KeyCode.r, modifiers: [.control, .option], key: "R")
             }
         }
     }

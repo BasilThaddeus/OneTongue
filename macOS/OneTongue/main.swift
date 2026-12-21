@@ -22,10 +22,15 @@ if isInstalledCopy {
     }
 }
 
+let serviceProvider = ServiceProvider()
+
 MainActor.assumeIsolated {
     if isInstalledCopy {
         AppState.shared.start()
         StatusItemController.shared.start()
+        ReadingHotKey.shared.start()
+        NSApplication.shared.servicesProvider = serviceProvider
+        NSUpdateDynamicServices()
         if !AppState.shared.isSetupComplete {
             WelcomeWindowController.shared.show()
         }

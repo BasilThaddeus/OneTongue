@@ -81,6 +81,23 @@ final class AppState {
         return (globalSource, globalTarget)
     }
 
+    /// For translating what you receive: from the other person's language (your target)
+    /// into yours (your source). Engines that can detect the language are left to do so.
+    var readingPair: LanguagePair {
+        let (yours, theirs) = languages(for: activeApp?.bundleID)
+        let from: Language? = engine == .apple ? theirs : nil
+        return LanguagePair(source: from, target: yours)
+    }
+
+    /// "Translated into English" (or "Armenian → English" when the source must be given).
+    var readingLabel: String {
+        let pair = readingPair
+        if let from = pair.source {
+            return "\(displayName(for: from)) → \(displayName(for: pair.target))"
+        }
+        return "Translated into \(displayName(for: pair.target))"
+    }
+
     /// Swaps the languages, e.g. to reply in the other direction.
     func swapLanguages() {
         let (oldSource, oldTarget) = (source, target)

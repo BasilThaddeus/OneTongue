@@ -93,6 +93,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var keyboardLayouts: [KeyboardLayout] = []
     @Published private(set) var rules: [AppRule] = []
     @Published private(set) var activeApp: AppState.ActiveApp?
+    @Published private(set) var canReadSelection = SelectedText.isTrusted
 
     @Published var showsMenuBarItem = true {
         didSet { AppState.shared.showsMenuBarItem = showsMenuBarItem }
@@ -145,6 +146,7 @@ final class SettingsModel: ObservableObject {
         keyboardLayouts = KeyboardLayouts.enabled()
         rules = state.rules
         activeApp = state.activeApp
+        canReadSelection = SelectedText.isTrusted
 
         if engine == .deepl, hasSavedKey, usage == nil, usageMessage == nil {
             refreshUsage()
@@ -333,6 +335,21 @@ struct SettingsView: View {
                 Text("Typing")
             } footer: {
                 Text("\"Show what the translation means\" translates each translation back into your language, so you can check it. It uses about twice as many requests.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent("Selected text") {
+                    if model.canReadSelection {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Allow Access…") { SelectedText.requestTrust(); SelectedText.openAccessibilitySettings() }
+                    }
+                }
+            } header: {
+                Text("Translate What You Receive")
+            } footer: {
+                Text("Select text in any app and press \(Shortcut.current(.translateSelection).displayString) to translate it into your language. This needs Accessibility access so OneTongue can read the selection. Without it, right-click the text and choose Services → Translate with OneTongue.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 

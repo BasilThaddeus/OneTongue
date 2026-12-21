@@ -48,6 +48,10 @@ final class MenuActions: NSObject {
         SettingsWindowController.shared.show()
     }
 
+    @objc func translateSelection(_ sender: Any?) {
+        ReadingController.shared.translateSelection()
+    }
+
     @objc func openSetupGuide(_ sender: Any?) {
         WelcomeWindowController.shared.show()
     }
@@ -119,6 +123,10 @@ enum MenuBuilder {
         menu.addItem(.separator())
 
         let swap = withShortcut(item("Swap Languages", #selector(MenuActions.swapLanguages(_:))), .swapLanguages)
+        if style == .statusItem {
+            menu.addItem(withShortcut(item("Translate Selected Text", #selector(MenuActions.translateSelection(_:))), .translateSelection))
+            menu.addItem(.separator())
+        }
 
         let languageItems = state.targetLanguages.map { language -> NSMenuItem in
             let languageItem = item(

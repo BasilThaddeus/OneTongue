@@ -30,6 +30,7 @@ cp -R "$APP" "$DEST/"
 
 echo "→ Registering the input source"
 swift "$ROOT/scripts/register-input-source.swift" "$DEST/OneTongue.app"
+/System/Library/CoreServices/pbs -update 2>/dev/null || true  # Services → Translate with OneTongue
 
 cat <<'MSG'
 
