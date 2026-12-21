@@ -2,19 +2,42 @@ import Cocoa
 
 /// The small floating panel under the cursor that shows what you typed in
 /// English while the translation appears inline in the text field.
+///
+/// Layout is done by hand (measured text plus fixed padding) so the padding is
+/// exactly even on every side. It fades and slides in, eases between sizes as
+/// you type, and fades out; with "Reduce motion" on, it only fades.
 @MainActor
 final class PreviewPanel {
     static let shared = PreviewPanel()
 
+    private enum Layout {
+        static let padding = NSEdgeInsets(top: 8, left: 12, bottom: 9, right: 12)
+        static let lineSpacing: CGFloat = 3
+        static let minWidth: CGFloat = 180
+        static let maxWidth: CGFloat = 520
+        static let cornerRadius: CGFloat = 10
+        /// Distance between the caret and the panel.
+        static let gap: CGFloat = 6
+    }
+
+    private enum Motion {
+        static let appear: TimeInterval = 0.16
+        static let resize: TimeInterval = 0.09
+        static let disappear: TimeInterval = 0.12
+        /// How far the panel slides while appearing.
+        static let slide: CGFloat = 5
+    }
+
     private let panel: NSPanel
+    private let background = NSVisualEffectView()
     private let sourceLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
-    private let stack: NSStackView
+    private var isShown = false
     private var hideWork: DispatchWorkItem?
 
     private init() {
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 240, height: 44),
+            contentRect: NSRect(x: 0, y: 0, width: Layout.minWidth, height: 44),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -26,78 +49,174 @@ final class PreviewPanel {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.animationBehavior = .none  // we animate ourselves
 
-        sourceLabel.font = .systemFont(ofSize: 13)
-        sourceLabel.textColor = .labelColor
-        sourceLabel.lineBreakMode = .byTruncatingHead
-        sourceLabel.maximumNumberOfLines = 2
-        sourceLabel.preferredMaxLayoutWidth = 480
-
-        statusLabel.font = .systemFont(ofSize: 11)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.maximumNumberOfLines = 2
-        statusLabel.preferredMaxLayoutWidth = 480
-
-        stack = NSStackView(views: [sourceLabel, statusLabel])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 2
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        let background = NSVisualEffectView()
         background.material = .popover
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 8
+        background.layer?.cornerRadius = Layout.cornerRadius
+        background.layer?.cornerCurve = .continuous
         background.layer?.masksToBounds = true
-        background.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: background.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-        ])
+        background.layer?.borderWidth = 0.5
+        background.layer?.borderColor = NSColor.separatorColor.cgColor
+
+        // English as typed: one line, cut from the start so the newest words stay visible.
+        sourceLabel.font = .systemFont(ofSize: 13)
+        sourceLabel.textColor = .labelColor
+        sourceLabel.lineBreakMode = .byTruncatingHead
+        sourceLabel.maximumNumberOfLines = 1
+        sourceLabel.cell?.usesSingleLineMode = true
+
+        // Status: up to two lines (error messages can be long).
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.lineBreakMode = .byWordWrapping
+        statusLabel.maximumNumberOfLines = 2
+        statusLabel.cell?.truncatesLastVisibleLine = true
+
+        background.addSubview(sourceLabel)
+        background.addSubview(statusLabel)
         panel.contentView = background
     }
 
-    /// Shows `source` and a status line just below `caret` (in screen coordinates).
+    // MARK: - Public
+
+    /// Shows `source` and a status line next to `caret` (in screen coordinates).
     func show(source: String, status: String, near caret: NSRect) {
         hideWork?.cancel()
+        hideWork = nil
         sourceLabel.stringValue = source
         sourceLabel.isHidden = source.isEmpty
         statusLabel.stringValue = status
 
-        let fitting = stack.fittingSize
-        let size = NSSize(width: min(max(fitting.width, 160), 500), height: fitting.height)
-        panel.setContentSize(size)
-        panel.setFrameOrigin(origin(for: size, near: caret))
-        panel.orderFrontRegardless()
+        let size = layoutLabels()
+        let (origin, isBelowCaret) = placement(for: size, near: caret)
+        let frame = NSRect(origin: origin, size: size)
+
+        if isShown {
+            resize(to: frame)
+        } else {
+            appear(at: frame, slidingDown: isBelowCaret)
+        }
     }
 
     /// Shows a short message, then hides it.
     func flash(_ message: String, near caret: NSRect) {
         show(source: "", status: message, near: caret)
-        let work = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.hide() }
+        }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
     func hide() {
         hideWork?.cancel()
-        panel.orderOut(nil)
+        hideWork = nil
+        guard isShown else { return }
+        isShown = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.disappear
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                // Only hide if nothing showed the panel again meanwhile.
+                guard let self, !self.isShown else { return }
+                self.panel.orderOut(nil)
+            }
+        }
     }
 
-    private func origin(for size: NSSize, near caret: NSRect) -> NSPoint {
+    // MARK: - Animation
+
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func appear(at frame: NSRect, slidingDown: Bool) {
+        isShown = true
+        var start = frame
+        if !reduceMotion {
+            // Start slightly closer to the caret and drift into place.
+            start.origin.y += slidingDown ? Motion.slide : -Motion.slide
+        }
+        panel.setFrame(start, display: false)
+        if !panel.isVisible { panel.alphaValue = 0 }
+        panel.orderFrontRegardless()
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.appear
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(frame, display: true)
+        }
+    }
+
+    private func resize(to frame: NSRect) {
+        guard frame != panel.frame else { return }
+        // Big jumps (the caret moved to another line or window) snap; small changes glide.
+        let jump = abs(frame.minY - panel.frame.minY) > 30 || abs(frame.minX - panel.frame.minX) > 60
+        if reduceMotion || jump {
+            panel.setFrame(frame, display: true)
+            panel.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.resize
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = true
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(frame, display: true)
+        }
+    }
+
+    // MARK: - Layout
+
+    /// Positions the labels and returns the panel size, with even padding on all sides.
+    private func layoutLabels() -> NSSize {
+        let pad = Layout.padding
+        let maxTextWidth = Layout.maxWidth - pad.left - pad.right
+        let unbounded = NSRect(x: 0, y: 0, width: maxTextWidth, height: .greatestFiniteMagnitude)
+
+        func measure(_ label: NSTextField) -> NSSize {
+            guard !label.isHidden, let cell = label.cell else { return .zero }
+            let size = cell.cellSize(forBounds: unbounded)
+            return NSSize(width: min(ceil(size.width), maxTextWidth), height: ceil(size.height))
+        }
+
+        let source = measure(sourceLabel)
+        let status = measure(statusLabel)
+        let textWidth = max(source.width, status.width, Layout.minWidth - pad.left - pad.right)
+        let spacing = (source.height > 0 && status.height > 0) ? Layout.lineSpacing : 0
+        let height = pad.top + source.height + spacing + status.height + pad.bottom
+        let size = NSSize(width: pad.left + textWidth + pad.right, height: height)
+
+        // AppKit's y axis points up: lay out from the top.
+        var y = height - pad.top
+        if source.height > 0 {
+            y -= source.height
+            sourceLabel.frame = NSRect(x: pad.left, y: y, width: textWidth, height: source.height)
+            y -= spacing
+        }
+        statusLabel.frame = NSRect(x: pad.left, y: y - status.height, width: textWidth, height: status.height)
+        return size
+    }
+
+    /// Below the caret when there's room, otherwise above it. Kept on screen.
+    private func placement(for size: NSSize, near caret: NSRect) -> (NSPoint, isBelowCaret: Bool) {
         // Some apps can't report the caret; fall back to the mouse pointer.
         let anchor = caret == .zero ? NSRect(origin: NSEvent.mouseLocation, size: .zero) : caret
-        var origin = NSPoint(x: anchor.minX, y: anchor.minY - size.height - 6)
+        var origin = NSPoint(x: anchor.minX, y: anchor.minY - size.height - Layout.gap)
+        var below = true
         let screen = NSScreen.screens.first { $0.frame.contains(anchor.origin) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
-            if origin.y < visible.minY { origin.y = anchor.maxY + 6 }  // no room below: go above
-            origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
+            if origin.y < visible.minY {
+                origin.y = anchor.maxY + Layout.gap
+                below = false
+            }
+            origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
         }
-        return origin
+        return (origin, below)
     }
 }
