@@ -267,10 +267,12 @@ final class AppState {
         defaults.set(target, forKey: Keys.target)
         defaults.set(styleID, forKey: Keys.style)
 
-        var fixed = rules
-        for index in fixed.indices {
-            fit(source: &fixed[index].source, target: &fixed[index].target,
-                styleID: &fixed[index].styleID, label: "\(fixed[index].appName): ")
+        let fixed = rules.map { rule -> AppRule in
+            var rule = rule
+            var (source, target, styleID) = (rule.source, rule.target, rule.styleID)
+            fit(source: &source, target: &target, styleID: &styleID, label: "\(rule.appName): ")
+            (rule.source, rule.target, rule.styleID) = (source, target, styleID)
+            return rule
         }
         if fixed != rules, let data = try? JSONEncoder().encode(fixed) {
             defaults.set(data, forKey: Keys.rules)
