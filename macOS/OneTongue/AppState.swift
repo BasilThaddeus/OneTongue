@@ -36,24 +36,141 @@ final class AppState {
         set { set(newValue, for: Keys.enabled, current: isTranslationEnabled) }
     }
 
-    var source: Language { .english }
-
-    var target: Language {
-        get { Language(defaults.string(forKey: Keys.target) ?? "es") }
-        set { set(newValue.code, for: Keys.target, current: target.code) }
+    /// The language you type in.
+    var source: Language {
+        get { Language(defaults.string(forKey: Keys.source) ?? "en") }
+        set {
+            guard newValue != source else { return }
+            defaults.set(newValue.code, forKey: Keys.source)
+            if newValue == target, !engine.supportsStyles {
+                defaults.set(Self.fallbackTarget(avoiding: newValue).code, forKey: Keys.target)
+            }
+            notify()
+        }
     }
 
-    var pair: LanguagePair { LanguagePair(source: source, target: target) }
+    /// The language your text is translated into.
+    var target: Language {
+        get { Language(defaults.string(forKey: Keys.target) ?? "es") }
+        set {
+            guard newValue != target else { return }
+            defaults.set(newValue.code, forKey: Keys.target)
+            if newValue == source, !engine.supportsStyles {
+                defaults.set(Self.fallbackTarget(avoiding: newValue).code, forKey: Keys.source)
+            }
+            notify()
+        }
+    }
+
+    var pair: LanguagePair { LanguagePair(source: source, target: target, style: effectiveStyle) }
+
+    // MARK: - Style
+
+    /// The chosen style. "custom" uses `customStyle`.
+    var style: TranslationStyle {
+        get {
+            let id = defaults.string(forKey: Keys.style) ?? TranslationStyle.natural.id
+            if id == "custom" {
+                let text = customStyle.trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? .natural : .custom(text)
+            }
+            return TranslationStyle.presets.first { $0.id == id } ?? .natural
+        }
+        set { set(newValue.id, for: Keys.style, current: defaults.string(forKey: Keys.style) ?? "natural") }
+    }
+
+    var styleID: String {
+        get { defaults.string(forKey: Keys.style) ?? TranslationStyle.natural.id }
+        set { set(newValue, for: Keys.style, current: styleID) }
+    }
+
+    /// The person's own style description, e.g. "like a sports commentator".
+    var customStyle: String {
+        get { defaults.string(forKey: Keys.customStyle) ?? "" }
+        set { set(newValue, for: Keys.customStyle, current: customStyle) }
+    }
+
+    /// The style the current engine can actually do.
+    var effectiveStyle: TranslationStyle {
+        let style = self.style
+        if engine.supportsStyles { return style }
+        if engine.supportsFormality, style.formality != nil { return style }
+        return .natural
+    }
+
+    /// Swaps the languages, e.g. to reply in the other direction.
+    func swapLanguages() {
+        let (oldSource, oldTarget) = (source, target)
+        defaults.set(oldTarget.code, forKey: Keys.source)
+        defaults.set(oldSource.code, forKey: Keys.target)
+        notify()
+    }
+
+    private static func fallbackTarget(avoiding language: Language) -> Language {
+        language == .english ? Language("es") : .english
+    }
+
+    /// How long typing must pause before translating.
+    var pause: Pause {
+        get { Pause(rawValue: defaults.integer(forKey: Keys.pause)) ?? .short }
+        set { set(newValue.rawValue, for: Keys.pause, current: pause.rawValue) }
+    }
+
+    /// Translate finished sentences once and re-send only the one being typed.
+    var translatesBySentence: Bool {
+        get { defaults.object(forKey: Keys.bySentence) as? Bool ?? true }
+        set { set(newValue, for: Keys.bySentence, current: translatesBySentence) }
+    }
+
+    var translatorConfiguration: LiveTranslator.Configuration {
+        LiveTranslator.Configuration(
+            pair: pair,
+            debounce: .milliseconds(pause.rawValue),
+            translatesBySentence: translatesBySentence
+        )
+    }
+
+    enum Pause: Int, CaseIterable, Identifiable {
+        case short = 200, medium = 500, long = 1000
+        var id: Int { rawValue }
+        var title: String {
+            switch self {
+            case .short: return "Short (0.2 s), most responsive"
+            case .medium: return "Medium (0.5 s)"
+            case .long: return "Long (1 s), fewest requests"
+            }
+        }
+    }
+
+    // MARK: - Keyboard layout
+
+    /// The keyboard layout chosen for typing, or empty for automatic.
+    var keyboardLayoutID: String {
+        get { defaults.string(forKey: Keys.layout) ?? "" }
+        set { set(newValue, for: Keys.layout, current: keyboardLayoutID) }
+    }
+
+    /// The layout OneTongue should type with: the chosen one, else the best match for the
+    /// source language, else the default English-style layout.
+    var effectiveKeyboardLayoutID: String? {
+        if !keyboardLayoutID.isEmpty { return keyboardLayoutID }
+        if source != .english, let match = KeyboardLayouts.best(for: source) { return match.id }
+        return KeyboardLayouts.defaultASCII()
+    }
 
     /// "EN → ES"
     var pairLabel: String { "\(source.code.uppercased()) → \(target.code.uppercased())" }
 
-    /// Languages the current engine can translate into, sorted by name.
+    /// Languages the current engine handles, sorted by name.
     var supportedLanguages: [Language] {
         let all = engine.translatesAnyLanguage ? Language.common : (appleLanguages ?? Language.common)
-        return all
-            .filter { $0.code != source.code && !$0.code.hasPrefix(source.code + "-") }
-            .sorted { displayName(for: $0).localizedCompare(displayName(for: $1)) == .orderedAscending }
+        return all.sorted { displayName(for: $0).localizedCompare(displayName(for: $1)) == .orderedAscending }
+    }
+
+    /// Languages to translate into. AI engines can also "translate" into the same
+    /// language, to rewrite it in a style (e.g. English → pirate English).
+    var targetLanguages: [Language] {
+        engine.supportsStyles ? supportedLanguages : supportedLanguages.filter { $0 != source }
     }
 
     func displayName(for language: Language) -> String {
@@ -67,6 +184,9 @@ final class AppState {
         set {
             guard newValue != engine else { return }
             defaults.set(newValue.rawValue, forKey: Keys.engine)
+            if source == target, !newValue.supportsStyles {
+                defaults.set(Self.fallbackTarget(avoiding: source).code, forKey: Keys.target)
+            }
             engineSettingsChanged()
         }
     }
@@ -168,6 +288,12 @@ final class AppState {
     private enum Keys {
         static let enabled = "translationEnabled"
         static let target = "targetLanguage"
+        static let source = "sourceLanguage"
+        static let pause = "pauseMilliseconds"
+        static let bySentence = "translatesBySentence"
+        static let layout = "keyboardLayout"
+        static let style = "style"
+        static let customStyle = "customStyle"
         static let engine = "engine"
         static let serverURL = "customServerURL"
         static let menuBar = "showsMenuBarItem"

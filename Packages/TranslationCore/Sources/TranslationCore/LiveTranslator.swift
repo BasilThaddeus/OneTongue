@@ -13,10 +13,18 @@ public actor LiveTranslator {
         public var pair: LanguagePair
         /// How long typing must pause before a request is sent.
         public var debounce: Duration
+        /// Translate finished sentences once and only re-send the one being typed.
+        /// Uses far fewer requests; each sentence loses the context of the others.
+        public var translatesBySentence: Bool
 
-        public init(pair: LanguagePair, debounce: Duration = .milliseconds(200)) {
+        public init(
+            pair: LanguagePair,
+            debounce: Duration = .milliseconds(200),
+            translatesBySentence: Bool = true
+        ) {
             self.pair = pair
             self.debounce = debounce
+            self.translatesBySentence = translatesBySentence
         }
     }
 
@@ -142,10 +150,31 @@ public actor LiveTranslator {
         if let cached = await cache.value(for: text, pair: pair) {
             return cached
         }
+        guard configuration.translatesBySentence else {
+            return try await translateSegment(text, pair: pair)
+        }
+        // Finished sentences usually come from the cache; only the last one is new.
+        let sentences = Sentences.split(text)
+        var result = ""
+        for sentence in sentences.finished {
+            result += try await translateSegment(sentence, pair: pair)
+        }
+        if !sentences.current.isEmpty {
+            result += try await translateSegment(sentences.current, pair: pair)
+        }
+        await cache.insert(result, for: text, pair: pair)
+        return result
+    }
+
+    private func translateSegment(_ text: String, pair: LanguagePair) async throws -> String {
+        if let cached = await cache.value(for: text, pair: pair) {
+            return cached
+        }
         let provider = self.provider
         let result = try await Whitespace.preserving(text) { core in
             try await provider.translate(core, pair: pair)
         }
+        try Task.checkCancellation()
         await cache.insert(result, for: text, pair: pair)
         return result
     }

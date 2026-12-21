@@ -8,6 +8,8 @@ enum KeyCode {
     static let escape: UInt16 = 53
     static let keypadEnter: UInt16 = 76
     static let t: UInt16 = 17
+    static let s: UInt16 = 1
+    static let z: UInt16 = 6
 }
 
 /// A key plus modifiers, e.g. ⌃⌥T.
@@ -17,6 +19,10 @@ struct Shortcut {
 
     /// Turns live translation on and off. TODO: make this configurable in settings.
     static let toggleTranslation = Shortcut(keyCode: KeyCode.t, modifiers: [.control, .option])
+    /// Swaps the source and target languages.
+    static let swapLanguages = Shortcut(keyCode: KeyCode.s, modifiers: [.control, .option])
+    /// Switches the text just inserted between translation and original.
+    static let switchLastInsert = Shortcut(keyCode: KeyCode.z, modifiers: [.control, .option])
 
     private static let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 

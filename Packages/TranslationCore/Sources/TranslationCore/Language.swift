@@ -11,15 +11,22 @@ public struct Language: Hashable, Sendable, Codable, CustomStringConvertible {
     public static let english = Language("en")
 }
 
-/// The direction of a translation. A `nil` source means "detect automatically".
+/// What a translation should produce: the direction (a `nil` source means "detect
+/// automatically") and the style. Source and target may be the same language when a
+/// style is set, e.g. to rewrite English as pirate English.
 public struct LanguagePair: Hashable, Sendable, Codable, CustomStringConvertible {
     public var source: Language?
     public var target: Language
+    public var style: TranslationStyle
 
-    public init(source: Language?, target: Language) {
+    public init(source: Language?, target: Language, style: TranslationStyle = .natural) {
         self.source = source
         self.target = target
+        self.style = style
     }
+
+    /// True when the text stays in the same language and only the style changes.
+    public var isRewrite: Bool { source == target }
 
     public var description: String { "\(source?.code ?? "auto") → \(target.code)" }
 }

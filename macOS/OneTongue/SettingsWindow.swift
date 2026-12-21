@@ -32,6 +32,26 @@ final class SettingsModel: ObservableObject {
     @Published var targetCode = "es" {
         didSet { AppState.shared.target = Language(targetCode) }
     }
+    @Published var sourceCode = "en" {
+        didSet { AppState.shared.source = Language(sourceCode) }
+    }
+    @Published var styleID = "natural" {
+        didSet { AppState.shared.styleID = styleID }
+    }
+    @Published var customStyle = "" {
+        didSet { AppState.shared.customStyle = customStyle }
+    }
+    @Published var pause: AppState.Pause = .short {
+        didSet { AppState.shared.pause = pause }
+    }
+    @Published var translatesBySentence = true {
+        didSet { AppState.shared.translatesBySentence = translatesBySentence }
+    }
+    @Published var keyboardLayoutID = "" {
+        didSet { AppState.shared.keyboardLayoutID = keyboardLayoutID }
+    }
+    @Published private(set) var sourceLanguages: [Language] = []
+    @Published private(set) var keyboardLayouts: [KeyboardLayout] = []
     @Published var engine: Engine = .apple {
         didSet {
             guard engine != oldValue else { return }
@@ -82,13 +102,24 @@ final class SettingsModel: ObservableObject {
         let state = AppState.shared
         if isEnabled != state.isTranslationEnabled { isEnabled = state.isTranslationEnabled }
         if targetCode != state.target.code { targetCode = state.target.code }
+        if sourceCode != state.source.code { sourceCode = state.source.code }
+        if styleID != state.styleID { styleID = state.styleID }
+        if customStyle != state.customStyle { customStyle = state.customStyle }
+        if pause != state.pause { pause = state.pause }
+        if translatesBySentence != state.translatesBySentence { translatesBySentence = state.translatesBySentence }
+        if keyboardLayoutID != state.keyboardLayoutID { keyboardLayoutID = state.keyboardLayoutID }
+        sourceLanguages = state.supportedLanguages
+        if !sourceLanguages.contains(where: { $0.code == sourceCode }) {
+            sourceLanguages.insert(Language(sourceCode), at: 0)
+        }
+        keyboardLayouts = KeyboardLayouts.enabled()
         if engine != state.engine { engine = state.engine }
         let model = state.model(for: state.engine)
         if modelName != model { modelName = model }
         if serverURL != state.serverURL { serverURL = state.serverURL }
         if showsMenuBarItem != state.showsMenuBarItem { showsMenuBarItem = state.showsMenuBarItem }
         hasSavedKey = state.hasAPIKey(for: state.engine)
-        languages = state.supportedLanguages
+        languages = state.targetLanguages
         if !languages.contains(where: { $0.code == targetCode }) {
             languages.insert(Language(targetCode), at: 0)
         }
@@ -96,6 +127,30 @@ final class SettingsModel: ObservableObject {
 
     func name(for language: Language) -> String {
         AppState.shared.displayName(for: language)
+    }
+
+    func swapLanguages() {
+        AppState.shared.swapLanguages()
+    }
+
+    /// Why the chosen style won't apply with this engine, if it won't.
+    var styleNote: String? {
+        let state = AppState.shared
+        let chosen = state.style
+        guard chosen.id != TranslationStyle.natural.id, state.effectiveStyle.id != chosen.id else { return nil }
+        switch engine {
+        case .apple: return "Apple's on-device engine translates naturally only. Choose Claude, OpenAI or a local model for styles."
+        case .deepl: return "DeepL supports Casual and Formal only. Choose Claude, OpenAI or a local model for fun styles."
+        default: return nil
+        }
+    }
+
+    var automaticLayoutName: String {
+        let state = AppState.shared
+        if state.source != .english, let match = KeyboardLayouts.best(for: state.source) {
+            return "Automatic (\(match.name))"
+        }
+        return "Automatic"
     }
 
     func saveKey() {
@@ -138,14 +193,61 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Translation") {
-                Toggle("Translate as I type", isOn: $model.isEnabled)
-                Picker("Translate English into", selection: $model.targetCode) {
+            Section("Languages") {
+                Picker("Type in", selection: $model.sourceCode) {
+                    ForEach(model.sourceLanguages, id: \.code) { language in
+                        Text(model.name(for: language)).tag(language.code)
+                    }
+                }
+                Picker("Translate into", selection: $model.targetCode) {
                     ForEach(model.languages, id: \.code) { language in
                         Text(model.name(for: language)).tag(language.code)
                     }
                 }
+                HStack {
+                    Button("Swap Languages") { model.swapLanguages() }
+                    Spacer()
+                    Text("⌃⌥S").foregroundStyle(.secondary)
+                }
+                Picker("Keyboard layout", selection: $model.keyboardLayoutID) {
+                    Text(model.automaticLayoutName).tag("")
+                    ForEach(model.keyboardLayouts) { layout in
+                        Text(layout.name).tag(layout.id)
+                    }
+                }
+            }
+
+            Section {
+                Picker("Style", selection: $model.styleID) {
+                    ForEach(TranslationStyle.presets) { style in
+                        Text(style.name).tag(style.id)
+                    }
+                    Text("Custom…").tag("custom")
+                }
+                if model.styleID == "custom" {
+                    TextField("Describe the style", text: $model.customStyle, prompt: Text("e.g. like an excited sports commentator"))
+                }
+                if let note = model.styleNote {
+                    Text(note).font(.callout).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                Text("Style")
+            } footer: {
+                Text("Tip: with Claude, OpenAI or a local model you can set both languages to English to rewrite your own text in a style.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Typing") {
+                Toggle("Translate as I type", isOn: $model.isEnabled)
                 LabeledContent("Turn on or off", value: "⌃⌥T")
+                LabeledContent("Switch last insert between translation and original", value: "⌃⌥Z")
+                Picker("Translate after a pause of", selection: $model.pause) {
+                    ForEach(AppState.Pause.allCases) { pause in
+                        Text(pause.title).tag(pause)
+                    }
+                }
+                Toggle("Translate sentence by sentence (fewer requests)", isOn: $model.translatesBySentence)
             }
 
             Section {
@@ -188,8 +290,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 500, height: 700)
     }
 
     @ViewBuilder

@@ -70,4 +70,10 @@ enum Engine: String, CaseIterable, Identifiable {
 
     /// Whether the engine can translate almost any language (so the full language list applies).
     var translatesAnyLanguage: Bool { self != .apple }
+
+    /// AI engines follow any style, including fun ones, and can rewrite within one language.
+    var supportsStyles: Bool { self == .openai || self == .anthropic || self == .custom }
+
+    /// Casual and Formal: AI engines and DeepL.
+    var supportsFormality: Bool { supportsStyles || self == .deepl }
 }

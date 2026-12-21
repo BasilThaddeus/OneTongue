@@ -4,15 +4,17 @@ import TranslationCore
 
 /// One instance per text field (client) using the OneTongue input source.
 ///
-/// While translation is on, typed English is kept in `buffer` and the live
+/// While translation is on, typed text is kept in `buffer` and the live
 /// translation is shown inline as marked (underlined, uncommitted) text.
-/// The English shows in a small panel under the cursor.
+/// What you typed shows in a small panel under the cursor.
 ///
-/// Keys while composing:
+/// Keys:
 ///   Return / Enter / Tab  insert the translation
-///   Esc                   insert the English as typed
+///   Esc                   insert what you typed, untranslated
 ///   Delete                remove the last typed character
 ///   ⌃⌥T                   turn translation on or off
+///   ⌃⌥S                   swap the two languages
+///   ⌃⌥Z                   switch the text just inserted between translation and original
 ///
 /// IMKInputController calls us on the main thread, so every entry point hops
 /// into the main actor with `MainActor.assumeIsolated`.
@@ -25,7 +27,7 @@ final class OneTongueInputController: IMKInputController {
     private enum Command {
         case submit(String)
         case reset
-        case configure(any TranslationProvider, LanguagePair)
+        case configure(any TranslationProvider, LiveTranslator.Configuration)
     }
 
     private let translator: LiveTranslator
@@ -45,14 +47,24 @@ final class OneTongueInputController: IMKInputController {
     private var typedDuringCommit = ""
     /// What the translator was last configured with, to skip unrelated setting changes.
     private var configuredRevision = -1
-    private var configuredPair: LanguagePair?
+    private var configuredConfiguration: LiveTranslator.Configuration?
+    private var appliedKeyboardLayout: String?
+
+    /// The text most recently inserted, so ⌃⌥Z can switch it to the other version.
+    private struct LastInsert {
+        let inserted: String
+        let alternative: String
+        /// Cursor position right after the insert, in UTF-16 units.
+        let end: Int
+    }
+    private var lastInsert: LastInsert?
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
         let (translator, commands, stream) = MainActor.assumeIsolated {
             let state = AppState.shared
             let translator = LiveTranslator(
                 provider: state.provider,
-                configuration: .init(pair: state.pair),
+                configuration: state.translatorConfiguration,
                 cache: state.cache
             )
             let (stream, continuation) = AsyncStream.makeStream(of: Command.self)
@@ -67,9 +79,9 @@ final class OneTongueInputController: IMKInputController {
                 switch command {
                 case .submit(let text): await translator.submit(text)
                 case .reset: await translator.reset()
-                case .configure(let provider, let pair):
+                case .configure(let provider, let configuration):
                     await translator.setProvider(provider)
-                    await translator.setConfiguration(.init(pair: pair))
+                    await translator.setConfiguration(configuration)
                 }
             }
         })
@@ -106,7 +118,7 @@ final class OneTongueInputController: IMKInputController {
         // Called when focus moves elsewhere. Never wait here: use what we have.
         MainActor.assumeIsolated {
             guard !buffer.isEmpty else { return }
-            insert(freshTranslation ?? buffer)
+            insert(freshTranslation ?? buffer, alternative: buffer)
         }
     }
 
@@ -117,8 +129,9 @@ final class OneTongueInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         MainActor.assumeIsolated {
-            if !buffer.isEmpty { insert(freshTranslation ?? buffer) }
+            if !buffer.isEmpty { insert(freshTranslation ?? buffer, alternative: buffer) }
             PreviewPanel.shared.hide()
+            appliedKeyboardLayout = nil
         }
         super.deactivateServer(sender)
     }
@@ -150,6 +163,16 @@ final class OneTongueInputController: IMKInputController {
             toggleTranslation()
             return true
         }
+        if Shortcut.swapLanguages.matches(event) {
+            swapLanguages()
+            return true
+        }
+        if Shortcut.switchLastInsert.matches(event) {
+            switchLastInsert()
+            return true
+        }
+        // Any other key means the person moved on; the last insert can't be switched safely.
+        lastInsert = nil
         guard AppState.shared.isTranslationEnabled else { return false }
 
         let modifiers = event.modifierFlags.intersection([.command, .control])
@@ -166,7 +189,7 @@ final class OneTongueInputController: IMKInputController {
             return true
         case KeyCode.escape:
             guard !buffer.isEmpty else { return false }
-            insert(buffer)
+            insert(buffer, alternative: freshTranslation)
             return true
         case KeyCode.delete:
             guard !buffer.isEmpty else { return false }
@@ -253,7 +276,7 @@ final class OneTongueInputController: IMKInputController {
     private func statusLine() -> String {
         let pair = AppState.shared.pairLabel
         switch status {
-        case .idle, .translated: return "\(pair): Return to insert, Esc to keep English"
+        case .idle, .translated: return "\(pair): Return to insert, Esc to keep original"
         case .translating: return "\(pair): translating…"
         case .failed(let message): return "\(pair): \(message)"
         }
@@ -264,7 +287,7 @@ final class OneTongueInputController: IMKInputController {
     private func commitTranslation() {
         guard !buffer.isEmpty else { return }
         if let freshTranslation {
-            insert(freshTranslation)
+            insert(freshTranslation, alternative: buffer)
             return
         }
 
@@ -280,8 +303,8 @@ final class OneTongueInputController: IMKInputController {
             }
             guard let self else { return }
             self.isCommitting = false
-            // Fall back to the English rather than losing what was typed.
-            self.insert(result ?? text)
+            // Fall back to what was typed rather than losing it.
+            self.insert(result ?? text, alternative: result == nil ? nil : text)
             if !self.typedDuringCommit.isEmpty {
                 self.buffer = self.typedDuringCommit
                 self.typedDuringCommit = ""
@@ -290,10 +313,17 @@ final class OneTongueInputController: IMKInputController {
         }
     }
 
-    /// Commits `text` into the document and clears the composition.
+    /// Commits `text` into the document and clears the composition. `alternative` is the
+    /// other version (original or translation) that ⌃⌥Z can switch to afterwards.
     @MainActor
-    private func insert(_ text: String) {
-        client()?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+    private func insert(_ text: String, alternative: String? = nil) {
+        let client = client()
+        client?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        if let alternative, alternative != text, let end = client?.selectedRange().location, end != NSNotFound {
+            lastInsert = LastInsert(inserted: text, alternative: alternative, end: end)
+        } else {
+            lastInsert = nil
+        }
         buffer = ""
         freshTranslation = nil
         previousTranslation = ""
@@ -317,27 +347,74 @@ final class OneTongueInputController: IMKInputController {
         state.isTranslationEnabled.toggle()
         let message = state.isTranslationEnabled
             ? "Translation on: \(state.pairLabel)"
-            : "Translation off, typing English"
+            : "Translation off, typing normally"
         PreviewPanel.shared.flash(message, near: caretRect())
+    }
+
+    @MainActor
+    private func swapLanguages() {
+        let state = AppState.shared
+        state.swapLanguages()
+        PreviewPanel.shared.flash("Now translating \(state.pairLabel)", near: caretRect())
+    }
+
+    /// Replaces the text just inserted with its other version (translation ⇄ original).
+    /// Only when the cursor is still right after it, so nothing else gets overwritten.
+    @MainActor
+    private func switchLastInsert() {
+        guard buffer.isEmpty, let last = lastInsert, let client = client() else {
+            PreviewPanel.shared.flash("Nothing to switch. Use ⌃⌥Z right after inserting.", near: caretRect())
+            return
+        }
+        let length = (last.inserted as NSString).length
+        let selection = client.selectedRange()
+        guard selection.location == last.end, selection.length == 0, last.end >= length else {
+            lastInsert = nil
+            PreviewPanel.shared.flash("Can't switch: the cursor has moved.", near: caretRect())
+            return
+        }
+        let range = NSRange(location: last.end - length, length: length)
+        if let existing = client.attributedSubstring(from: range)?.string, existing != last.inserted {
+            lastInsert = nil
+            PreviewPanel.shared.flash("Can't switch: the text has changed.", near: caretRect())
+            return
+        }
+        client.insertText(last.alternative, replacementRange: range)
+        let newEnd = range.location + (last.alternative as NSString).length
+        lastInsert = LastInsert(inserted: last.alternative, alternative: last.inserted, end: newEnd)
+        PreviewPanel.shared.flash("Switched. Press ⌃⌥Z to switch back", near: caretRect())
     }
 
     @MainActor
     private func settingsChanged() {
         let state = AppState.shared
+        applyKeyboardLayout()
         if !state.isTranslationEnabled {
             if !buffer.isEmpty { commitTranslation() }
             return
         }
-        guard state.providerRevision != configuredRevision || state.pair != configuredPair else { return }
+        let configuration = state.translatorConfiguration
+        guard state.providerRevision != configuredRevision || configuration != configuredConfiguration else { return }
         configuredRevision = state.providerRevision
-        configuredPair = state.pair
+        configuredConfiguration = configuration
         // Queued with the keystrokes, so it can't overtake (or be overtaken by) a submit.
-        commands.yield(.configure(state.provider, state.pair))
+        commands.yield(.configure(state.provider, configuration))
         if !buffer.isEmpty, !isCommitting {
             freshTranslation = nil
             previousTranslation = ""
             bufferChanged()
         }
+    }
+
+    /// Types through a keyboard layout for the source language (e.g. Armenian).
+    @MainActor
+    private func applyKeyboardLayout() {
+        guard let layout = AppState.shared.effectiveKeyboardLayoutID,
+              layout != appliedKeyboardLayout,
+              let client = client()
+        else { return }
+        client.overrideKeyboard(withKeyboardNamed: layout)
+        appliedKeyboardLayout = layout
     }
 
     @MainActor
@@ -364,6 +441,10 @@ final class OneTongueInputController: IMKInputController {
 
     @objc func openSettings(_ sender: Any?) {
         MainActor.assumeIsolated { MenuActions.shared.openSettings(nil) }
+    }
+
+    @objc func swapLanguages(_ sender: Any?) {
+        MainActor.assumeIsolated { swapLanguages() }
     }
 
     @objc func openProjectPage(_ sender: Any?) {

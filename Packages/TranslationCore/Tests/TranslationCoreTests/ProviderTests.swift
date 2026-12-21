@@ -142,3 +142,41 @@ final class PromptTests: XCTestCase {
         XCTAssertTrue(prompt.contains("translation only"))
     }
 }
+
+final class StyleTests: XCTestCase {
+    func testStyleInstructionReachesPrompt() {
+        let pair = LanguagePair(source: .english, target: Language("es"), style: .pirate)
+        XCTAssertTrue(TranslationPrompt.system(for: pair).contains("pirate"))
+    }
+
+    func testSameLanguageIsARewrite() {
+        let pair = LanguagePair(source: .english, target: .english, style: .shakespeare)
+        XCTAssertTrue(pair.isRewrite)
+        XCTAssertTrue(TranslationPrompt.system(for: pair).contains("Rewrite"))
+    }
+
+    func testDeepLSendsFormality() async throws {
+        let client = FakeHTTPClient(body: #"{"translations":[{"text":"Hola"}]}"#)
+        let provider = DeepLProvider(apiKey: "k:fx", client: client)
+        _ = try await provider.translate("Hi", pair: LanguagePair(source: .english, target: Language("de"), style: .formal))
+        XCTAssertEqual(client.lastJSON["formality"] as? String, "prefer_more")
+    }
+
+    func testDeepLRefusesFunStyles() async {
+        let provider = DeepLProvider(apiKey: "k:fx", client: FakeHTTPClient(body: "{}"))
+        do {
+            _ = try await provider.translate("Hi", pair: LanguagePair(source: .english, target: Language("de"), style: .pirate))
+            XCTFail("expected an error")
+        } catch {
+            guard case .notReady = error as? TranslationError else { return XCTFail("wrong error \(error)") }
+        }
+    }
+
+    func testCacheSeparatesStyles() async {
+        let cache = TranslationCache()
+        let plain = LanguagePair(source: .english, target: Language("es"))
+        await cache.insert("Hola", for: "Hi", pair: plain)
+        let pirate = await cache.value(for: "Hi", pair: LanguagePair(source: .english, target: Language("es"), style: .pirate))
+        XCTAssertNil(pirate)
+    }
+}

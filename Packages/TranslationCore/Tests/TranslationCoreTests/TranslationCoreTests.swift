@@ -131,3 +131,61 @@ final class LiveTranslatorTests: XCTestCase {
         XCTAssertEqual(committed, "[es] quick")
     }
 }
+
+final class SentencesTests: XCTestCase {
+    func testSplitsFinishedSentences() {
+        let parts = Sentences.split("Hello there. How are you? I'm fine")
+        XCTAssertEqual(parts.finished, ["Hello there. ", "How are you? "])
+        XCTAssertEqual(parts.current, "I'm fine")
+    }
+
+    func testWaitsForSpaceAfterPeriod() {
+        XCTAssertEqual(Sentences.split("It costs 3.5").finished, [])
+        XCTAssertEqual(Sentences.split("Wait...").current, "Wait...")
+    }
+
+    func testKeepsClosingQuotesAndLineBreaks() {
+        let parts = Sentences.split("\"Hi!\" she said.\nNext line")
+        XCTAssertEqual(parts.finished, ["\"Hi!\" she said.\n"])
+        XCTAssertEqual(parts.current, "Next line")
+    }
+
+    func testOtherScripts() {
+        XCTAssertEqual(Sentences.split("Բարև։ Ինչպես ես").finished, ["Բարև։ "])
+        XCTAssertEqual(Sentences.split("你好。 再见").finished, ["你好。 "])
+    }
+
+    func testJoiningGivesBackOriginal() {
+        let text = "One. Two!  Three?\n\nFour"
+        let parts = Sentences.split(text)
+        XCTAssertEqual(parts.finished.joined() + parts.current, text)
+    }
+}
+
+final class SentenceCachingTests: XCTestCase {
+    func testOnlyNewSentenceIsSent() async throws {
+        let provider = MockTranslationProvider()
+        let translator = LiveTranslator(
+            provider: provider,
+            configuration: .init(pair: LanguagePair(source: .english, target: Language("es")), debounce: .zero)
+        )
+        let first = try await translator.translateNow("Hello there. How")
+        XCTAssertEqual(first, "[es] Hello there. [es] How")
+        XCTAssertEqual(provider.callCount, 2)
+
+        let second = try await translator.translateNow("Hello there. How are you")
+        XCTAssertEqual(second, "[es] Hello there. [es] How are you")
+        XCTAssertEqual(provider.callCount, 3, "the finished first sentence should come from the cache")
+    }
+
+    func testWholeTextModeSendsEverything() async throws {
+        let provider = MockTranslationProvider()
+        let translator = LiveTranslator(
+            provider: provider,
+            configuration: .init(pair: LanguagePair(source: .english, target: Language("es")), debounce: .zero, translatesBySentence: false)
+        )
+        let result = try await translator.translateNow("Hello there. How")
+        XCTAssertEqual(result, "[es] Hello there. How")
+        XCTAssertEqual(provider.callCount, 1)
+    }
+}

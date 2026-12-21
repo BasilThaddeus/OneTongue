@@ -4,14 +4,26 @@ import Foundation
 public enum TranslationPrompt {
     public static func system(for pair: LanguagePair) -> String {
         let target = pair.target.englishName
-        let source = pair.source.map { "from \($0.englishName) " } ?? ""
-        return """
-        You are a translation engine inside a keyboard. Translate the user's text \(source)into \(target).
-        The text is being typed live and may stop mid-sentence: translate exactly what is there, \
-        without finishing the sentence or adding anything.
-        Keep the meaning, tone and formality. Keep names, numbers, URLs, emoji and punctuation.
-        Reply with the translation only: no quotes, notes, explanations or alternatives.
-        """
+        let task: String
+        if pair.isRewrite {
+            task = "Rewrite the user's \(target) text in \(target), in the style described below."
+        } else {
+            let source = pair.source.map { "from \($0.englishName) " } ?? ""
+            task = "Translate the user's text \(source)into \(target)."
+        }
+        var lines = [
+            "You are a translation engine inside a keyboard. \(task)",
+            "The text is being typed live and may stop mid-sentence: translate exactly what is there, "
+                + "without finishing the sentence or adding anything.",
+        ]
+        if let instruction = pair.style.instruction {
+            lines.append(instruction)
+            lines.append("Keep names, numbers, URLs and emoji.")
+        } else {
+            lines.append("Keep the meaning, tone and formality. Keep names, numbers, URLs, emoji and punctuation.")
+        }
+        lines.append("Reply with the translation only: no quotes, notes, explanations or alternatives.")
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -23,7 +35,7 @@ extension Language {
 
     /// Languages offered when the engine can translate almost anything (LLMs, DeepL).
     public static let common: [Language] = [
-        "ar", "bg", "bn", "cs", "da", "de", "el", "es", "et", "fa", "fi", "fr", "he", "hi",
+        "en", "ar", "bg", "bn", "cs", "da", "de", "el", "es", "et", "fa", "fi", "fr", "he", "hi",
         "hu", "hy", "id", "it", "ja", "ka", "ko", "lt", "lv", "ms", "nb", "nl", "pl", "pt",
         "ro", "ru", "sk", "sl", "sr", "sv", "sw", "th", "tl", "tr", "uk", "ur", "vi",
         "zh-Hans", "zh-Hant",

@@ -8,12 +8,22 @@ OneTongue is a keyboard input method for macOS that translates as you type. Swit
 
 ## How it works
 
-1. Pick **OneTongue** as your input source. With translation off it types normal English.
+1. Pick **OneTongue** as your input source. With translation off it types normally.
 2. Press **⌃⌥T** (Control-Option-T) to turn translation on.
-3. Type in English. The translation shows underlined in the text field, and your English appears in a small panel under the cursor.
-4. Press **Return** or **Tab** to insert the translation, or **Esc** to insert your English instead.
+3. Type. The translation shows underlined in the text field, and what you typed appears in a small panel under the cursor.
+4. Press **Return** or **Tab** to insert the translation, or **Esc** to insert what you typed instead.
 
-Pick the target language and engine from OneTongue's icon in the menu bar, or open **Settings…** there.
+| Shortcut | What it does |
+|---|---|
+| ⌃⌥T | Turn translation on or off |
+| ⌃⌥S | Swap the two languages (e.g. reply in the other direction) |
+| ⌃⌥Z | Switch the text you just inserted between translation and original |
+
+Choose the languages, engine and style from OneTongue's icon in the menu bar, or open **Settings…** there. You can type in any language, not just English; OneTongue switches to a matching keyboard layout (for example Armenian) automatically.
+
+**Styles:** Natural, Casual and Formal, plus fun ones (Pirate, Shakespearean, Gen Z, Cowboy) or your own description. Fun and custom styles need an AI engine (Claude, OpenAI or a local model); DeepL supports Casual and Formal. Set both languages to the same one to rewrite your own text in a style.
+
+To save requests, finished sentences are translated once and remembered; only the sentence you're typing is sent again. You can also make OneTongue wait longer before translating.
 
 ## Translation engines
 

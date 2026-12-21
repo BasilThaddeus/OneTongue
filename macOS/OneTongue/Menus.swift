@@ -16,6 +16,23 @@ final class MenuActions: NSObject {
         AppState.shared.isTranslationEnabled = true
     }
 
+    @objc func selectSourceLanguage(_ sender: Any?) {
+        guard let code = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        AppState.shared.source = Language(code)
+    }
+
+    @objc func swapLanguages(_ sender: Any?) {
+        AppState.shared.swapLanguages()
+    }
+
+    @objc func selectStyle(_ sender: Any?) {
+        guard let id = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        AppState.shared.styleID = id
+        if id == "custom", AppState.shared.customStyle.isEmpty {
+            SettingsWindowController.shared.show()
+        }
+    }
+
     @objc func selectEngine(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let engine = Engine(rawValue: raw)
@@ -70,7 +87,10 @@ enum MenuBuilder {
         menu.addItem(toggle)
         menu.addItem(.separator())
 
-        let languageItems = state.supportedLanguages.map { language -> NSMenuItem in
+        let swap = item("Swap Languages", #selector(MenuActions.swapLanguages(_:)), key: "s")
+        swap.keyEquivalentModifierMask = [.control, .option]
+
+        let languageItems = state.targetLanguages.map { language -> NSMenuItem in
             let languageItem = item(
                 state.displayName(for: language),
                 #selector(MenuActions.selectTargetLanguage(_:)),
@@ -82,10 +102,39 @@ enum MenuBuilder {
 
         switch style {
         case .statusItem:
+            let sources = NSMenuItem(title: "Type In: \(state.displayName(for: state.source))", action: nil, keyEquivalent: "")
+            sources.submenu = NSMenu(title: "Type In")
+            for language in state.supportedLanguages {
+                let sourceItem = item(state.displayName(for: language), #selector(MenuActions.selectSourceLanguage(_:)), represented: language.code)
+                sourceItem.state = language == state.source ? .on : .off
+                sources.submenu?.addItem(sourceItem)
+            }
+            menu.addItem(sources)
+
             let languages = NSMenuItem(title: "Translate Into: \(state.displayName(for: state.target))", action: nil, keyEquivalent: "")
             languages.submenu = NSMenu(title: "Translate Into")
             languageItems.forEach { languages.submenu?.addItem($0) }
             menu.addItem(languages)
+            menu.addItem(swap)
+
+            let styles = NSMenuItem(title: "Style: \(state.style.name)", action: nil, keyEquivalent: "")
+            styles.submenu = NSMenu(title: "Style")
+            let chosenStyle = state.styleID
+            for preset in TranslationStyle.presets + [TranslationStyle(id: "custom", name: "Custom…", instruction: "")] {
+                let styleItem = item(preset.name, #selector(MenuActions.selectStyle(_:)), represented: preset.id)
+                styleItem.state = preset.id == chosenStyle ? .on : .off
+                let supported = preset.instruction == nil
+                    || state.engine.supportsStyles
+                    || (state.engine.supportsFormality && preset.formality != nil)
+                if !supported {
+                    styleItem.isEnabled = false
+                    styleItem.toolTip = "Needs an AI engine (Claude, OpenAI or a local model)."
+                }
+                styles.submenu?.addItem(styleItem)
+            }
+            styles.submenu?.autoenablesItems = false
+            menu.addItem(.separator())
+            menu.addItem(styles)
 
             let engines = NSMenuItem(title: "Engine: \(state.engine.title)", action: nil, keyEquivalent: "")
             engines.submenu = NSMenu(title: "Engine")
@@ -97,7 +146,8 @@ enum MenuBuilder {
             menu.addItem(engines)
 
         case .inputMenu:
-            let languagesHeader = NSMenuItem(title: "Translate English Into", action: nil, keyEquivalent: "")
+            menu.addItem(swap)
+            let languagesHeader = NSMenuItem(title: "Translate \(state.displayName(for: state.source)) Into", action: nil, keyEquivalent: "")
             languagesHeader.isEnabled = false
             menu.addItem(languagesHeader)
             languageItems.forEach {

@@ -25,10 +25,14 @@ public struct DeepLProvider: TranslationProvider {
         guard !apiKey.isEmpty else {
             throw TranslationError.notReady("Add your DeepL API key in OneTongue Settings.")
         }
+        if pair.style.needsAI {
+            throw TranslationError.notReady("DeepL can't do the \(pair.style.name) style. Choose Natural, Casual or Formal, or an AI engine.")
+        }
         let body = TranslateRequest(
             text: [text],
             target_lang: Self.targetCode(for: pair.target),
-            source_lang: pair.source.map(Self.sourceCode(for:))
+            source_lang: pair.source.map(Self.sourceCode(for:)),
+            formality: pair.style.formality.map { $0 == .more ? "prefer_more" : "prefer_less" }
         )
         let request = try HTTP.jsonRequest(
             url: endpoint,
@@ -68,6 +72,7 @@ public struct DeepLProvider: TranslationProvider {
         let text: [String]
         let target_lang: String
         let source_lang: String?
+        let formality: String?
     }
 
     private struct TranslateResponse: Decodable {
