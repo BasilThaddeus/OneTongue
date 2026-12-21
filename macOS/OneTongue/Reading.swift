@@ -361,15 +361,14 @@ private struct ReadingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch model.content {
-            case .translating(let original, let label):
+            case .translating(_, let label):
                 header(label)
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Translating…").foregroundStyle(.secondary)
                 }
-                originalText(original)
 
-            case .translated(let original, let translation, let label):
+            case .translated(_, let translation, let label):
                 header(label)
                 ScrollView {
                     Text(translation)
@@ -379,7 +378,6 @@ private struct ReadingView: View {
                 }
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
-                originalText(original)
                 HStack {
                     Spacer()
                     Button(model.copied ? "Copied" : "Copy") {
@@ -424,14 +422,6 @@ private struct ReadingView: View {
                 .frame(width: 12, height: 12)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
-    }
-
-    private func originalText(_ original: String) -> some View {
-        Text(original)
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .lineLimit(2)
-            .truncationMode(.tail)
     }
 
     private var closeRow: some View {
