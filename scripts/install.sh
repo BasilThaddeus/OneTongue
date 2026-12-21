@@ -14,22 +14,31 @@ fi
 echo "→ Generating Xcode project"
 (cd macOS && xcodegen generate --quiet)
 
-# Sign with a free "Apple Development" certificate when there is one. Its signature stays
-# the same from build to build, so macOS keeps OneTongue's Accessibility and Keychain
-# permissions across updates. Without one, the build is ad-hoc signed and macOS treats
-# every rebuild as a new app.
-SIGNING=()
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Development"; then
-  echo "→ Signing with your Apple Development certificate"
-  SIGNING=(CODE_SIGN_IDENTITY="Apple Development" CODE_SIGN_STYLE=Manual)
-else
-  echo "→ No Apple Development certificate found: using an ad-hoc signature"
-  echo "  (permissions will need granting again after each rebuild; see docs/SIGNING.md)"
+# Signing is optional. With a free "Apple Development" certificate, the signature stays the
+# same from build to build, so macOS keeps OneTongue's Accessibility and Keychain
+# permissions across updates. Without one (or if signing fails for any reason), the build
+# is ad-hoc signed, as before. Set ONETONGUE_ADHOC=1 to always skip signing.
+build() {
+  xcodebuild -project macOS/OneTongue.xcodeproj -scheme OneTongue -configuration Release \
+    -derivedDataPath build -quiet "$@" build
+}
+
+TEAM_ID=""
+if [ -z "${ONETONGUE_ADHOC:-}" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q "Apple Development"; then
+  # The team ID is the certificate's "OU" (organizational unit) field.
+  TEAM_ID=$(security find-certificate -c "Apple Development" -p 2>/dev/null \
+    | openssl x509 -noout -subject 2>/dev/null \
+    | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -1) || TEAM_ID=""
 fi
 
 echo "→ Building (Release)"
-xcodebuild -project macOS/OneTongue.xcodeproj -scheme OneTongue -configuration Release \
-  -derivedDataPath build -quiet "${SIGNING[@]}" build
+if [ -n "$TEAM_ID" ] && build CODE_SIGN_IDENTITY="Apple Development" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM_ID" 2>/dev/null; then
+  echo "  Signed with your Apple Development certificate (team $TEAM_ID)"
+else
+  [ -n "$TEAM_ID" ] && echo "  Signing with your certificate didn't work; building without it instead"
+  build
+  echo "  Ad-hoc signed: after rebuilding, macOS may ask for permissions again (see docs/SIGNING.md)"
+fi
 
 APP="build/Build/Products/Release/OneTongue.app"
 DEST="$HOME/Library/Input Methods"

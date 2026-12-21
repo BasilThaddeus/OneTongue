@@ -10,6 +10,8 @@ A free **Apple Development** certificate fixes this. Its signature stays the sam
 2. Select your account, click **Manage Certificates…**, then **+ → Apple Development**.
 3. Run `make install` again. It finds the certificate and signs with it automatically.
 
+Signing is optional: without a certificate, or if signing fails for any reason, `make install` builds ad-hoc signed as before. To always skip signing, run `ONETONGUE_ADHOC=1 make install`.
+
 After the first signed install, grant Accessibility once more (remove the old OneTongue entry with **−** first). From then on, it stays granted across updates.
 
 ## If permissions are stuck
